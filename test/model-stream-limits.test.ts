@@ -1,8 +1,13 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import * as Effect from "effect/Effect";
+import * as Clock from "effect/Clock";
 import { expect, it, vi } from "vitest";
-import type { MuleEvent, MuleStreamFunction } from "../src/contract.js";
+import type {
+  MuleError,
+  MuleEvent,
+  MuleStreamFunction,
+} from "../src/contract.js";
 import { run } from "../src/effect.js";
 import { fauxRun, userMessage } from "./support.js";
 
@@ -246,4 +251,176 @@ it("does not time out a model attempt when the wall clock jumps mid-attempt", as
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it("does not allocate a deadline timer for every provider delta", async () => {
+  const { settings } = fauxRun([]);
+  const text = "x".repeat(300);
+  const final = fauxAssistantMessage(text);
+  const stream: MuleStreamFunction = () => {
+    const events = createAssistantMessageEventStream();
+    events.push({ type: "start", partial: final });
+    for (const delta of text)
+      events.push({
+        type: "text_delta",
+        contentIndex: 0,
+        delta,
+        partial: final,
+      });
+    events.push({ type: "done", reason: "stop", message: final });
+    return events;
+  };
+  let sleeps = 0;
+  const outcome = await Effect.runPromise(
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      return yield* run({
+        ...settings,
+        stream,
+        modelStreamLimits: { firstEventMs: 5_000, attemptMs: 10_000 },
+        modelStreamIdleTimeoutMs: 5_000,
+      }).pipe(
+        Effect.provideService(Clock.Clock, {
+          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+          currentTimeMillis: clock.currentTimeMillis,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          sleep: (duration) => {
+            sleeps++;
+            return clock.sleep(duration);
+          },
+        }),
+      );
+    }),
+  );
+  expect(outcome.status).toBe("completed");
+  expect(outcome.message.content).toEqual([{ type: "text", text }]);
+  expect(sleeps, "the deadline monitor must actually run").toBeGreaterThan(0);
+  expect(
+    sleeps,
+    "one attempt owns bounded deadline work across its deltas",
+  ).toBeLessThanOrEqual(3);
+});
+
+it.each(["success", "failure"] as const)(
+  "settles listener %s before reporting an expired model deadline",
+  async (listenerOutcome) => {
+    const { settings } = fauxRun([]);
+    const final = fauxAssistantMessage("kept");
+    const stream: MuleStreamFunction = () => {
+      const events = createAssistantMessageEventStream();
+      events.push({ type: "start", partial: final });
+      events.push({
+        type: "text_delta",
+        contentIndex: 0,
+        delta: "kept",
+        partial: final,
+      });
+      events.push({ type: "done", reason: "stop", message: final });
+      return events;
+    };
+    const seen: string[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const listenerError: MuleError = {
+      _tag: "MuleError",
+      phase: "listener",
+      message: "recorder failed",
+    };
+    const running = Effect.runPromise(
+      Effect.result(
+        run(
+          {
+            ...settings,
+            stream,
+            retry: {
+              enabled: false,
+              maxRetries: 0,
+              baseDelayMs: 1,
+              maxAgentDelayMs: 1,
+            },
+            modelStreamLimits: { firstEventMs: 30, attemptMs: 500 },
+            modelStreamIdleTimeoutMs: 30,
+          },
+          (event) =>
+            event.type === "message_start"
+              ? Effect.promise(async () => {
+                  seen.push("listener_started");
+                  entered();
+                  await held;
+                  seen.push("listener_finished");
+                }).pipe(
+                  Effect.andThen(() =>
+                    listenerOutcome === "failure"
+                      ? Effect.fail(listenerError)
+                      : Effect.void,
+                  ),
+                )
+              : Effect.sync(() => {
+                  seen.push(event.type);
+                }),
+        ),
+      ),
+    );
+    try {
+      await started;
+      await new Promise<void>((resolve) => setTimeout(resolve, 70));
+      expect(seen).not.toContain("message_end");
+      expect(seen).not.toContain("run_end");
+    } finally {
+      release();
+      await running;
+    }
+    const outcome = await running;
+    if (listenerOutcome === "failure") {
+      expect(outcome).toMatchObject({
+        _tag: "Failure",
+        failure: listenerError,
+      });
+      expect(seen).not.toContain("message_end");
+      expect(seen).not.toContain("run_end");
+    } else {
+      expect(outcome._tag).toBe("Success");
+      if (outcome._tag !== "Success")
+        throw new Error("Expected the model timeout outcome");
+      expect(outcome.success.status).toBe("failed");
+      expect(outcome.success.message.content).toEqual([
+        { type: "text", text: "kept" },
+      ]);
+      expect(seen.indexOf("listener_finished")).toBeLessThan(
+        seen.indexOf("message_end"),
+      );
+    }
+  },
+);
+
+it("extends the first-event deadline to the idle bound after progress", async () => {
+  const { settings } = fauxRun([]);
+  const final = fauxAssistantMessage("steady");
+  const stream: MuleStreamFunction = () => {
+    const events = createAssistantMessageEventStream();
+    events.push({ type: "start", partial: final });
+    setTimeout(() => {
+      events.push({ type: "done", reason: "stop", message: final });
+    }, 80);
+    return events;
+  };
+  const outcome = await Effect.runPromise(
+    run({
+      ...settings,
+      stream,
+      modelStreamLimits: { firstEventMs: 30, attemptMs: 500 },
+      modelStreamIdleTimeoutMs: 250,
+    }),
+  );
+  expect(outcome.status).toBe("completed");
+  expect(outcome.message.content).toEqual([{ type: "text", text: "steady" }]);
 });

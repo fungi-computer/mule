@@ -567,17 +567,31 @@ function pullPiEvent(
   });
 }
 
-function withModelStreamDeadline<A>(
-  effect: Effect.Effect<A, MuleError>,
-  timeoutMs: number,
-  reason: () => MuleError,
-): Effect.Effect<A, MuleError> {
-  return effect.pipe(
-    Effect.timeoutOrElse({
-      duration: timeoutMs,
-      orElse: () => Effect.fail(reason()),
-    }),
-  );
+type ModelStreamDeadline = Readonly<{
+  afterMs: number;
+  fail: () => MuleError;
+}>;
+
+/** One sleeping monitor per attempt; deltas only advance its monotonic clock. */
+function awaitModelStreamDeadline(
+  remaining: () => ModelStreamDeadline,
+  awaitingListener: () => boolean,
+): Effect.Effect<never, MuleError> {
+  return Effect.gen(function* () {
+    for (;;) {
+      const next = remaining();
+      if (next.afterMs <= 0) {
+        // A started listener owns its settlement. The next provider-read
+        // checkpoint reports this expired deadline after it succeeds; its
+        // own failure or external cancellation keeps its original outcome.
+        if (awaitingListener()) return yield* Effect.never;
+        return yield* Effect.fail(next.fail());
+      }
+      // The first-event bound is at most the idle bound. Events only move
+      // the deadline later, so wake at the previous deadline and recheck.
+      yield* Effect.sleep(next.afterMs);
+    }
+  });
 }
 
 /** The one provider producer and its consumer owned by a model attempt. */
@@ -644,7 +658,8 @@ function streamTurn(
             ? modelAttemptLimitCause
             : modelLimitCause,
         );
-      const deadline = <A>(effect: Effect.Effect<A, MuleError>) => {
+      let awaitingListener = false;
+      const remainingDeadline = (): ModelStreamDeadline => {
         const elapsed = performance.now() - startedAt;
         const wholeRemaining = attemptMs - elapsed;
         const gapLimit = Math.min(
@@ -658,11 +673,10 @@ function streamTurn(
             : hasEvent
               ? "stream timed out (silence)"
               : "first event timed out";
-        return withModelStreamDeadline(
-          effect,
-          Math.max(0, Math.min(wholeRemaining, gapRemaining)),
-          () => limitError(kind),
-        );
+        return {
+          afterMs: Math.min(wholeRemaining, gapRemaining),
+          fail: () => limitError(kind),
+        };
       };
       const controller = new AbortController();
       const provider: ProviderStreamCustody = {};
@@ -732,96 +746,106 @@ function streamTurn(
       const descriptors = (input.tools ?? []).map((tool) => tool.descriptor);
       if (descriptors.length > 0) piContext.tools = descriptors;
 
-      const response = yield* deadline(
-        Effect.tryPromise({
-          try: () => {
-            const stream = input.stream ?? streamPi;
-            provider.response = Promise.resolve(
-              stream(input.model, prepareProviderContext(piContext), options),
-            );
-            return provider.response;
-          },
-          catch: (cause) =>
-            failure("model", "Pi model stream could not start", cause),
-        }),
-      );
-      const iterator = response[Symbol.asyncIterator]();
-      provider.iterator = iterator;
-      const observeEvent = (
-        event: AssistantMessageEvent,
-      ): Effect.Effect<void, MuleError> => {
-        const now = performance.now();
-        maxGapMs = Math.max(maxGapMs, now - lastEventAt);
-        lastEventAt = now;
-        hasEvent = true;
-        if (
-          event.type === "text_delta" ||
-          event.type === "thinking_delta" ||
-          event.type === "toolcall_delta"
-        ) {
-          outputBytes += encoder.encode(event.delta).byteLength;
-          if (outputBytes > outputLimit)
-            return Effect.fail(limitError("output limit exceeded"));
-        }
-        if ("partial" in event) partial = event.partial;
-        switch (event.type) {
-          case "start": {
-            context.push(event.partial);
-            streamState.started = true;
-            return emit({
-              type: "message_start",
-              run,
-              turn,
-              message: messageIdentity,
-              value: event.partial,
-            });
-          }
-          case "text_start":
-          case "text_delta":
-          case "text_end":
-          case "thinking_start":
-          case "thinking_delta":
-          case "thinking_end":
-          case "toolcall_start":
-          case "toolcall_delta":
-          case "toolcall_end": {
-            if (streamState.started)
-              context[context.length - 1] = event.partial;
-            return emit({
-              type: "message_update",
-              run,
-              turn,
-              message: messageIdentity,
-              value: event.partial,
-              event,
-            });
-          }
-          case "done": {
-            streamState.terminal = event.message;
-            return Effect.void;
-          }
-          case "error": {
-            streamState.terminal = event.error;
-            return Effect.void;
-          }
-        }
-      };
-      const pull = () => deadline(pullPiEvent(iterator, controller));
-      let next = yield* pull();
-      while (!next.done) {
-        yield* observeEvent(next.value);
-        next = yield* pull();
-      }
-
-      const completed =
-        streamState.terminal ??
-        (yield* deadline(
-          Effect.tryPromise({
-            try: () => response.result(),
+      const completed = yield* Effect.raceFirst(
+        Effect.gen(function* () {
+          const response = yield* Effect.tryPromise({
+            try: () => {
+              const stream = input.stream ?? streamPi;
+              provider.response = Promise.resolve(
+                stream(input.model, prepareProviderContext(piContext), options),
+              );
+              return provider.response;
+            },
             catch: (cause) =>
-              failure("model", "Pi model stream did not settle", cause),
-          }),
-        ));
+              failure("model", "Pi model stream could not start", cause),
+          });
+          const iterator = response[Symbol.asyncIterator]();
+          provider.iterator = iterator;
+          const observeEvent = (
+            event: AssistantMessageEvent,
+          ): Effect.Effect<void, MuleError> => {
+            const now = performance.now();
+            maxGapMs = Math.max(maxGapMs, now - lastEventAt);
+            lastEventAt = now;
+            hasEvent = true;
+            if (
+              event.type === "text_delta" ||
+              event.type === "thinking_delta" ||
+              event.type === "toolcall_delta"
+            ) {
+              outputBytes += encoder.encode(event.delta).byteLength;
+              if (outputBytes > outputLimit)
+                return Effect.fail(limitError("output limit exceeded"));
+            }
+            if ("partial" in event) partial = event.partial;
+            switch (event.type) {
+              case "start": {
+                context.push(event.partial);
+                streamState.started = true;
+                return emit({
+                  type: "message_start",
+                  run,
+                  turn,
+                  message: messageIdentity,
+                  value: event.partial,
+                });
+              }
+              case "text_start":
+              case "text_delta":
+              case "text_end":
+              case "thinking_start":
+              case "thinking_delta":
+              case "thinking_end":
+              case "toolcall_start":
+              case "toolcall_delta":
+              case "toolcall_end": {
+                if (streamState.started)
+                  context[context.length - 1] = event.partial;
+                return emit({
+                  type: "message_update",
+                  run,
+                  turn,
+                  message: messageIdentity,
+                  value: event.partial,
+                  event,
+                });
+              }
+              case "done": {
+                streamState.terminal = event.message;
+                return Effect.void;
+              }
+              case "error": {
+                streamState.terminal = event.error;
+                return Effect.void;
+              }
+            }
+          };
+          const pull = () => {
+            const deadline = remainingDeadline();
+            return deadline.afterMs <= 0
+              ? Effect.fail(deadline.fail())
+              : pullPiEvent(iterator, controller);
+          };
+          let next = yield* pull();
+          while (!next.done) {
+            const observed = observeEvent(next.value);
+            awaitingListener = true;
+            yield* observed;
+            awaitingListener = false;
+            next = yield* pull();
+          }
+
+          return (
+            streamState.terminal ??
+            (yield* Effect.tryPromise({
+              try: () => response.result(),
+              catch: (cause) =>
+                failure("model", "Pi model stream did not settle", cause),
+            }))
+          );
+        }),
+        awaitModelStreamDeadline(remainingDeadline, () => awaitingListener),
+      );
       if (streamState.started) context[context.length - 1] = completed;
       else {
         context.push(completed);

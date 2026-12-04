@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.2
+
+### Patch Changes
+
+- Changes since 0.4.1:
+
+  - perf(mule): keep one deadline monitor per model attempt
+
 ## 0.4.1
 
 ### Patch Changes
