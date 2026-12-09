@@ -19,6 +19,11 @@ export type ModelFailure = Readonly<{
   cause:
     | ProviderRejection
     | Readonly<{
-        code: "setup_required" | "tools_unsupported" | "request_failed";
+        code:
+          | "setup_required"
+          | "tools_unsupported"
+          | "request_failed"
+          /** The Team's credit cannot cover the request; adding credit is the fix. */
+          | "insufficient_credit";
       }>;
 }>;

@@ -40,6 +40,7 @@ export const ModelFailureSchema: Schema.Codec<ModelFailure> = Schema.Struct({
         "setup_required",
         "tools_unsupported",
         "request_failed",
+        "insufficient_credit",
       ]),
     }),
   ]),

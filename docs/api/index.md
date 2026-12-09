@@ -991,7 +991,11 @@ type ModelFailure = Readonly<{
   cause:
     | ProviderRejection
     | Readonly<{
-        code: "setup_required" | "tools_unsupported" | "request_failed";
+        code:
+          | "setup_required"
+          | "tools_unsupported"
+          | "request_failed"
+          | "insufficient_credit";
       }>;
 }>;
 ```

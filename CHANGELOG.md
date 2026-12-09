@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.3
+
+### Patch Changes
+
+- Changes since 0.4.2:
+
+  - fix(grove): offer Add credit when a chat is refused for credit
+
 ## 0.4.2
 
 ### Patch Changes
