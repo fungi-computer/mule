@@ -16,7 +16,13 @@ import {
 } from "@earendil-works/pi-ai/utils/retry";
 import { prepareProviderContext, streamPi } from "./provider.js";
 export { normalizeModel, providerDisplayNames } from "./provider-model.js";
-export type { ModelFailure, ProviderRejection } from "./model-failure.js";
+export type {
+  ModelFailure,
+  ProviderRejection,
+  SupplierCause,
+  SupplierCauseKind,
+} from "./model-failure.js";
+export { supplierCause, supplierCauseSentence } from "./model-failure.js";
 export { ModelFailureSchema } from "./model-failure-schema.js";
 import type {
   AssistantMessage,

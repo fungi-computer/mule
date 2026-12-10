@@ -23,7 +23,87 @@ export type ModelFailure = Readonly<{
           | "setup_required"
           | "tools_unsupported"
           | "request_failed"
+          /** The supplier call exceeded its first-byte, idle or total bound. */
+          | "supplier_timeout"
           /** The Team's credit cannot cover the request; adding credit is the fix. */
           | "insufficient_credit";
       }>;
 }>;
+
+/** Why the model supplier failed, closed so no body, header or key can ride along. */
+export type SupplierCauseKind =
+  | "auth"
+  | "payment"
+  | "rate_limited"
+  | "upstream_error"
+  | "timeout"
+  | "network"
+  | "bad_request"
+  | "unknown";
+
+/** A bounded supplier cause with the HTTP status when one exists. */
+export type SupplierCause = Readonly<{
+  kind: SupplierCauseKind;
+  status?: number;
+}>;
+
+function withStatus(kind: SupplierCauseKind, status?: number): SupplierCause {
+  return status !== undefined &&
+    Number.isInteger(status) &&
+    status >= 100 &&
+    status <= 599
+    ? { kind, status }
+    : { kind };
+}
+
+function fromStatus(status: number): SupplierCause {
+  if (status === 401 || status === 403) return withStatus("auth", status);
+  if (status === 402) return withStatus("payment", status);
+  if (status === 429) return withStatus("rate_limited", status);
+  if (status === 408) return withStatus("timeout", status);
+  if (status >= 500 && status <= 599)
+    return withStatus("upstream_error", status);
+  if (status >= 400 && status <= 499) return withStatus("bad_request", status);
+  return { kind: "unknown" };
+}
+
+/** Classify typed failure facts. Only closed codes and a numeric status are read. */
+export function supplierCause(cause: ModelFailure["cause"]): SupplierCause {
+  switch (cause.code) {
+    case "usage-limit-reached":
+      return { kind: cause.cause === "quota" ? "payment" : "rate_limited" };
+    case "rate-limit":
+      return withStatus("rate_limited", 429);
+    case "overloaded":
+      return withStatus("upstream_error", 529);
+    case "provider_unavailable":
+      return cause.status === undefined
+        ? { kind: "network" }
+        : fromStatus(cause.status);
+    case "provider_rejected":
+      return fromStatus(cause.status);
+    case "supplier_timeout":
+      return { kind: "timeout" };
+    case "setup_required":
+    case "tools_unsupported":
+    case "request_failed":
+    case "insufficient_credit":
+      return { kind: "unknown" };
+  }
+}
+
+const supplierSentences = {
+  auth: "The model provider rejected our credentials",
+  payment: "The model provider says its account needs payment",
+  rate_limited: "The model provider is rate limiting us",
+  upstream_error: "The model provider had an internal error",
+  timeout: "The model provider timed out",
+  network: "We could not reach the model provider",
+  bad_request: "The model provider rejected the request",
+  unknown: "The model provider failed for an unknown reason",
+} satisfies Record<SupplierCauseKind, string>;
+
+/** Plain words for a supplier cause, such as "The model provider is rate limiting us (429)." */
+export function supplierCauseSentence(cause: SupplierCause): string {
+  return `${supplierSentences[cause.kind]}${cause.status === undefined ? "" : ` (${String(cause.status)})`}.`;
+}

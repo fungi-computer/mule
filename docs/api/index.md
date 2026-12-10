@@ -995,12 +995,44 @@ type ModelFailure = Readonly<{
           | "setup_required"
           | "tools_unsupported"
           | "request_failed"
+          | "supplier_timeout"
           | "insufficient_credit";
       }>;
 }>;
 ```
 
 A provider identity and typed cause, independent of diagnostic/provider prose.
+
+---
+
+### SupplierCauseKind
+
+```ts
+type SupplierCauseKind =
+  | "auth"
+  | "payment"
+  | "rate_limited"
+  | "upstream_error"
+  | "timeout"
+  | "network"
+  | "bad_request"
+  | "unknown";
+```
+
+Why the model supplier failed, closed so no body, header or key can ride along.
+
+---
+
+### SupplierCause
+
+```ts
+type SupplierCause = Readonly<{
+  kind: SupplierCauseKind;
+  status?: number;
+}>;
+```
+
+A bounded supplier cause with the HTTP status when one exists.
 
 ---
 
@@ -1050,6 +1082,47 @@ const streamModel: MuleStreamFunction;
 Pi's maintained stream behind Mule's structural provider port.
 
 ## Functions
+
+### supplierCause()
+
+```ts
+function supplierCause(cause): SupplierCause;
+```
+
+Classify typed failure facts. Only closed codes and a numeric status are read.
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"` \| `"insufficient_credit"`; \}\> |
+
+#### Returns
+
+[`SupplierCause`](#suppliercause)
+
+---
+
+### supplierCauseSentence()
+
+```ts
+function supplierCauseSentence(cause): string;
+```
+
+Plain words for a supplier cause, such as "The model provider is rate limiting
+us (429)."
+
+#### Parameters
+
+| Parameter | Type                              |
+| --------- | --------------------------------- |
+| `cause`   | [`SupplierCause`](#suppliercause) |
+
+#### Returns
+
+`string`
+
+---
 
 ### decodeProviderData()
 

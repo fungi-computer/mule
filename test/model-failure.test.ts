@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import * as Schema from "effect/Schema";
-import { providerDisplayNames, type ModelFailure } from "../src/index.js";
+import {
+  providerDisplayNames,
+  supplierCause,
+  supplierCauseSentence,
+  type ModelFailure,
+  type SupplierCause,
+} from "../src/index.js";
 import {
   ModelFailureSchema,
   providerDisplayNames as effectProviderNames,
@@ -25,6 +31,7 @@ it.each([
   { code: "setup_required" },
   { code: "tools_unsupported" },
   { code: "request_failed" },
+  { code: "supplier_timeout" },
 ] satisfies ModelFailure["cause"][])(
   "round-trips typed $code facts without a text protocol",
   (cause) => {
@@ -42,4 +49,56 @@ it("rejects raw provider codes instead of promoting them to a typed cause", () =
       cause: { code: "insufficient_quota" },
     }),
   ).toThrow();
+});
+
+it.each([
+  [
+    { code: "provider_rejected", status: 401 },
+    { kind: "auth", status: 401 },
+  ],
+  [
+    { code: "provider_rejected", status: 403 },
+    { kind: "auth", status: 403 },
+  ],
+  [
+    { code: "provider_rejected", status: 402 },
+    { kind: "payment", status: 402 },
+  ],
+  [{ code: "usage-limit-reached", cause: "quota" }, { kind: "payment" }],
+  [{ code: "rate-limit" }, { kind: "rate_limited", status: 429 }],
+  [
+    { code: "provider_rejected", status: 429 },
+    { kind: "rate_limited", status: 429 },
+  ],
+  [
+    { code: "provider_unavailable", status: 503 },
+    { kind: "upstream_error", status: 503 },
+  ],
+  [{ code: "overloaded" }, { kind: "upstream_error", status: 529 }],
+  [{ code: "supplier_timeout" }, { kind: "timeout" }],
+  [
+    { code: "provider_unavailable", status: 408 },
+    { kind: "timeout", status: 408 },
+  ],
+  [{ code: "provider_unavailable" }, { kind: "network" }],
+  [
+    { code: "provider_rejected", status: 400 },
+    { kind: "bad_request", status: 400 },
+  ],
+  [{ code: "provider_rejected", status: 999 }, { kind: "unknown" }],
+  [{ code: "request_failed" }, { kind: "unknown" }],
+] satisfies [ModelFailure["cause"], SupplierCause][])(
+  "classifies %j as a bounded supplier cause",
+  (cause, expected) => {
+    expect(supplierCause(cause)).toEqual(expected);
+  },
+);
+
+it("words a supplier cause with its status and nothing else", () => {
+  expect(supplierCauseSentence({ kind: "rate_limited", status: 429 })).toBe(
+    "The model provider is rate limiting us (429).",
+  );
+  expect(supplierCauseSentence({ kind: "network" })).toBe(
+    "We could not reach the model provider.",
+  );
 });

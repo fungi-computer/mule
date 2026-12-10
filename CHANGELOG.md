@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.4
+
+### Patch Changes
+
+- Changes since 0.4.3:
+
+  - fix(agent): name the model provider's real failure cause
+
 ## 0.4.3
 
 ### Patch Changes
