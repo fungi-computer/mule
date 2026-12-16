@@ -9,6 +9,7 @@ export type ProviderRejection =
       limit?: "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet";
     }>
   | Readonly<{ code: "rate-limit"; retryAfterMs?: number }>
+  | Readonly<{ code: "model_retired"; status?: number }>
   | Readonly<{ code: "overloaded" }>
   | Readonly<{ code: "provider_unavailable"; status?: number }>
   | Readonly<{ code: "provider_rejected"; status: number }>;
@@ -32,6 +33,7 @@ export type ModelFailure = Readonly<{
 
 /** Why the model supplier failed, closed so no body, header or key can ride along. */
 export type SupplierCauseKind =
+  | "model_retired"
   | "auth"
   | "payment"
   | "rate_limited"
@@ -70,6 +72,8 @@ function fromStatus(status: number): SupplierCause {
 /** Classify typed failure facts. Only closed codes and a numeric status are read. */
 export function supplierCause(cause: ModelFailure["cause"]): SupplierCause {
   switch (cause.code) {
+    case "model_retired":
+      return withStatus("model_retired", cause.status);
     case "usage-limit-reached":
       return { kind: cause.cause === "quota" ? "payment" : "rate_limited" };
     case "rate-limit":
@@ -93,6 +97,7 @@ export function supplierCause(cause: ModelFailure["cause"]): SupplierCause {
 }
 
 const supplierSentences = {
+  model_retired: "This model was retired by its provider. Pick another model",
   auth: "The model provider rejected our credentials",
   payment: "The model provider says its account needs payment",
   rate_limited: "The model provider is rate limiting us",
@@ -105,5 +110,7 @@ const supplierSentences = {
 
 /** Plain words for a supplier cause, such as "The model provider is rate limiting us (429)." */
 export function supplierCauseSentence(cause: SupplierCause): string {
+  if (cause.kind === "model_retired")
+    return `${supplierSentences.model_retired}.`;
   return `${supplierSentences[cause.kind]}${cause.status === undefined ? "" : ` (${String(cause.status)})`}.`;
 }

@@ -967,6 +967,10 @@ type ProviderRejection =
       retryAfterMs?: number;
     }>
   | Readonly<{
+      code: "model_retired";
+      status?: number;
+    }>
+  | Readonly<{
       code: "overloaded";
     }>
   | Readonly<{
@@ -1009,6 +1013,7 @@ A provider identity and typed cause, independent of diagnostic/provider prose.
 
 ```ts
 type SupplierCauseKind =
+  | "model_retired"
   | "auth"
   | "payment"
   | "rate_limited"
@@ -1201,9 +1206,9 @@ decoding; this module retains no provider prose.
 
 #### Parameters
 
-| Parameter  | Type                                                                                                     |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| `options?` | `Pick`\<[`SimpleStreamOptions`](effect.md#simplestreamoptions), `"onProviderStreamEvent"` \| `"fetch"`\> |
+| Parameter  | Type                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `options?` | `Pick`\<[`SimpleStreamOptions`](effect.md#simplestreamoptions), `"signal"` \| `"onProviderStreamEvent"` \| `"fetch"`\> |
 
 #### Returns
 

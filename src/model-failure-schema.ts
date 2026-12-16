@@ -3,6 +3,10 @@ import type { ModelFailure, ProviderRejection } from "./model-failure.js";
 
 const providerRejection: Schema.Codec<ProviderRejection> = Schema.Union([
   Schema.Struct({
+    code: Schema.Literal("model_retired"),
+    status: Schema.optionalKey(Schema.Number),
+  }),
+  Schema.Struct({
     code: Schema.Literal("usage-limit-reached"),
     cause: Schema.optionalKey(Schema.Literal("quota")),
     resetAt: Schema.optionalKey(Schema.Number),

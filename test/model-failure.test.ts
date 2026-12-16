@@ -25,6 +25,7 @@ it.each([
   { code: "usage-limit-reached", cause: "quota" },
   { code: "usage-limit-reached", resetAt: 1234, limit: "five_hour" },
   { code: "rate-limit", retryAfterMs: 1000 },
+  { code: "model_retired", status: 410 },
   { code: "overloaded" },
   { code: "provider_unavailable", status: 503 },
   { code: "provider_rejected", status: 400 },
@@ -52,6 +53,10 @@ it("rejects raw provider codes instead of promoting them to a typed cause", () =
 });
 
 it.each([
+  [
+    { code: "model_retired", status: 410 },
+    { kind: "model_retired", status: 410 },
+  ],
   [
     { code: "provider_rejected", status: 401 },
     { kind: "auth", status: 401 },
@@ -100,5 +105,11 @@ it("words a supplier cause with its status and nothing else", () => {
   );
   expect(supplierCauseSentence({ kind: "network" })).toBe(
     "We could not reach the model provider.",
+  );
+});
+
+it("offers another model for retirement without status or provider diagnostics in the copy", () => {
+  expect(supplierCauseSentence({ kind: "model_retired", status: 410 })).toBe(
+    "This model was retired by its provider. Pick another model.",
   );
 });

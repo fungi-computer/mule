@@ -1,5 +1,14 @@
 # @fungi.computer/mule
 
+## 0.4.5
+
+### Patch Changes
+
+- Changes since 0.4.4:
+
+  - fix(oyster): preserve admitted model choices and explain retirement
+  - fix(oyster): recover agent runs from retired models
+
 ## 0.4.4
 
 ### Patch Changes

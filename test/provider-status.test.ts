@@ -992,3 +992,76 @@ it("observes Pi's maintained decoder before it normalizes a documented OpenAI HT
   expect(onProviderStreamEvent).toHaveBeenCalledExactlyOnceWith(failed, model);
   expect(provider.rejection()).toEqual({ code: "usage-limit-reached" });
 });
+
+// Real Pi request/response decoding, with only the external HTTP reply supplied.
+it.each([
+  [410, {}],
+  [400, { errors: [{ code: 5028, message: "deprecated on 2026-11-20" }] }],
+])(
+  "classifies retired model HTTP %s without retaining provider prose",
+  async (status, body) => {
+    const { provider, message } = await openAIRequest(() =>
+      Promise.resolve(Response.json(body, { status })),
+    );
+    expect(provider.rejection(message)).toMatchObject({
+      code: "model_retired",
+      status,
+    });
+    expect(isRetryableProviderRejection(provider.rejection(message))).toBe(
+      false,
+    );
+  },
+);
+
+it("keeps non-retirement HTTP 400 bodies terminal even when their error type says overload", async () => {
+  const { provider, message } = await openAIRequest(() =>
+    Promise.resolve(
+      Response.json({ error: { type: "overloaded_error" } }, { status: 400 }),
+    ),
+  );
+  expect(provider.rejection(message)).toEqual({
+    code: "provider_rejected",
+    status: 400,
+  });
+  expect(isRetryableProviderRejection(provider.rejection(message))).toBe(false);
+});
+
+it("stops a stalled error-copy read at the existing request deadline", async () => {
+  const controller = new AbortController();
+  const cause = new DOMException("Request deadline exceeded", "TimeoutError");
+  const response = new Response(
+    new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('{"errors":['));
+      },
+    }),
+    { status: 400 },
+  );
+  const provider = observeProviderStatus({
+    fetch: () => Promise.resolve(response),
+  });
+  const pending = provider.fetch("https://provider.invalid/chat", {
+    signal: controller.signal,
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  controller.abort(cause);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await expect(
+      Promise.race([
+        pending,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new Error("Error-body inspection ignored the request deadline"),
+            );
+          }, 150);
+        }),
+      ]),
+    ).rejects.toBe(cause);
+  } finally {
+    clearTimeout(timer);
+    void response.body?.cancel();
+  }
+});

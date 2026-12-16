@@ -38,6 +38,14 @@ const decodeErrorEvent = Schema.decodeUnknownOption(
     error: Schema.optional(providerError.fields.error),
   }),
 );
+// Workers AI's documented retirement response carries numeric code 5028.
+const decodeWorkersErrorReply = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      errors: Schema.Array(Schema.Struct({ code: Schema.Number })),
+    }),
+  ),
+);
 const decodeBodyChunk = Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array));
 const errorBodyBytes = 16 * 1024;
 const decodeSeconds = Schema.decodeUnknownOption(
@@ -140,6 +148,7 @@ const transientStatus = (status: number): boolean =>
 /** Retain Local's bounded error-copy observation; Pi still owns its response. */
 async function providerErrorKind(
   response: Response,
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   const body = response.clone().body;
   if (body === null) return undefined;
@@ -147,9 +156,27 @@ async function providerErrorKind(
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
+  let onAbort: (() => void) | undefined;
+  const aborted =
+    signal === undefined
+      ? undefined
+      : new Promise<never>((_resolve, reject) => {
+          onAbort = () => {
+            const reason: unknown = signal.reason;
+            reject(
+              reason instanceof Error
+                ? reason
+                : new Error("Provider request aborted", { cause: reason }),
+            );
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener("abort", onAbort, { once: true });
+        });
   try {
     for (;;) {
-      const chunk = await reader.read();
+      const chunk = await (aborted === undefined
+        ? reader.read()
+        : Promise.race([reader.read(), aborted]));
       if (chunk.done) break;
       const value = decodeBodyChunk(chunk.value);
       bytes += value.byteLength;
@@ -157,11 +184,18 @@ async function providerErrorKind(
       text += decoder.decode(value, { stream: true });
     }
     text += decoder.decode();
+    const workers = decodeWorkersErrorReply(text);
+    if (
+      Option.isSome(workers) &&
+      workers.value.errors.some((error) => error.code === 5028)
+    )
+      return "model_retired";
     const decoded = decodeErrorReply(text);
     return Option.isSome(decoded)
       ? (decoded.value.error.code ?? decoded.value.error.type)
       : undefined;
   } finally {
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
     // A tee's cancellation may await the original consumer. Do not hold Pi's
     // response hostage to that consumer; dispose only our observation branch.
     void reader.cancel().catch((cause: unknown) => {
@@ -181,6 +215,7 @@ export function isRetryableProviderRejection(
     case "rate-limit":
     case "overloaded":
       return true;
+    case "model_retired":
     case "usage-limit-reached":
     case "provider_rejected":
       return false;
@@ -204,7 +239,10 @@ export type ProviderStatusRecorder = Readonly<{
  * decoding; this module retains no provider prose.
  */
 export function observeProviderStatus(
-  options?: Pick<SimpleStreamOptions, "fetch" | "onProviderStreamEvent">,
+  options?: Pick<
+    SimpleStreamOptions,
+    "fetch" | "onProviderStreamEvent" | "signal"
+  >,
 ): ProviderStatusRecorder {
   let rejection: ProviderRejection | undefined;
   const upstream = options?.fetch ?? globalThis.fetch;
@@ -219,10 +257,17 @@ export function observeProviderStatus(
       throw cause;
     }
     const status = response.status;
-    const code =
-      status === 429 || status === 529
-        ? await providerErrorKind(response)
+    const signals = [
+      init?.signal,
+      options?.signal,
+      input instanceof Request ? input.signal : undefined,
+    ].filter((signal): signal is AbortSignal => signal != null);
+    const signal = signals.length === 0 ? undefined : AbortSignal.any(signals);
+    const errorKind =
+      status >= 400 && status <= 599 && status !== 410
+        ? await providerErrorKind(response, signal)
         : undefined;
+    const code = status === 429 || status === 529 ? errorKind : undefined;
     const subscriptionRejected =
       status === 429 &&
       Option.isSome(
@@ -232,6 +277,8 @@ export function observeProviderStatus(
       );
     const limit = documentedLimit(code);
     if (status < 400 || status > 599) rejection = undefined;
+    else if (status === 410 || errorKind === "model_retired")
+      rejection = { code: "model_retired", status };
     else if (subscriptionRejected) rejection = usageLimit(response.headers);
     else if (limit !== undefined) rejection = limit;
     else if (code === "overloaded_error") rejection = { code: "overloaded" };
