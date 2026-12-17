@@ -335,6 +335,29 @@ describe("Mule's typed retry policy", () => {
     });
   });
 
+  it("carries only the typed supplier cause, through the retry and its end", async () => {
+    const reply = () => ({
+      ...providerFailure("503 private body"),
+      modelFailure: {
+        provider: "faux",
+        cause: { code: "provider_unavailable" as const, status: 503 },
+      },
+    });
+    const { settings } = fauxRun([reply(), reply()]);
+    const { events, onRetry } = collectRetry();
+    await Effect.runPromise(
+      run({
+        ...settings,
+        retry: { enabled: true, maxRetries: 1, baseDelayMs: 0 },
+        retryable: () => true,
+        onRetry,
+      }),
+    );
+    const cause = { kind: "upstream_error", status: 503 };
+    expect(events[0]).toMatchObject({ type: "retry_scheduled", cause });
+    expect(events.at(-1)).toMatchObject({ type: "retry_finished", cause });
+  });
+
   it("reports a transport exception as its own MuleError, not wrapped as a retry-loop failure", async () => {
     const { settings } = fauxRun([]);
     const cause = new Error("bad credentials");

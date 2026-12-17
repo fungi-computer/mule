@@ -18,7 +18,14 @@ import type {
   MuleToolExecutionPart,
 } from "../src/contract.js";
 import { run, type MuleTool } from "../src/effect.js";
-import { fauxRun, hangingStream, runEnds, userMessage } from "./support.js";
+import {
+  fauxRun,
+  hangingStream,
+  holdModelClock,
+  passTimeUntil,
+  runEnds,
+  userMessage,
+} from "./support.js";
 
 const echo: MuleTool = {
   descriptor: {
@@ -41,6 +48,7 @@ const echo: MuleTool = {
 
 describe("Mule live controls", () => {
   it("settles when a provider ignores abort and never closes its iterator", async () => {
+    holdModelClock();
     const events: MuleEvent[] = [];
     const fiber = Effect.runFork(
       run(
@@ -56,14 +64,16 @@ describe("Mule live controls", () => {
       ),
     );
     try {
-      const exit = await Promise.race([
-        Effect.runPromise(Fiber.await(fiber)),
-        new Promise<never>((_resolve, reject) => {
-          setTimeout(() => {
-            reject(new Error("Uncooperative stream blocked cleanup"));
-          }, 2_000);
-        }),
-      ]);
+      const exit = await passTimeUntil(
+        Promise.race([
+          Effect.runPromise(Fiber.await(fiber)),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => {
+              reject(new Error("Uncooperative stream blocked cleanup"));
+            }, 2_000);
+          }),
+        ]),
+      );
       expect(Exit.isSuccess(exit)).toBe(true);
       if (Exit.isSuccess(exit)) {
         expect(exit.value.status).toBe("failed");
@@ -77,6 +87,7 @@ describe("Mule live controls", () => {
     }
   });
   it("ends a model stream that emits no more events and aborts its provider", async () => {
+    holdModelClock();
     const model = hangingStream();
     const events: MuleEvent[] = [];
     const fiber = Effect.runFork(
@@ -93,14 +104,16 @@ describe("Mule live controls", () => {
       ),
     );
     try {
-      const exit = await Promise.race([
-        Effect.runPromise(Fiber.await(fiber)),
-        new Promise<never>((_resolve, reject) => {
-          setTimeout(() => {
-            reject(new Error("Model stream remained thinking"));
-          }, 2_000);
-        }),
-      ]);
+      const exit = await passTimeUntil(
+        Promise.race([
+          Effect.runPromise(Fiber.await(fiber)),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => {
+              reject(new Error("Model stream remained thinking"));
+            }, 2_000);
+          }),
+        ]),
+      );
       expect(Exit.isSuccess(exit)).toBe(true);
       if (Exit.isSuccess(exit)) {
         expect(exit.value.status).toBe("failed");

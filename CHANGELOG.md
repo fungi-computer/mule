@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.7
+
+### Patch Changes
+
+- Changes since 0.4.6:
+
+  - fix(parakeet): say a model failure once, in plain words
+
 ## 0.4.6
 
 ### Patch Changes

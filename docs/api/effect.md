@@ -23,6 +23,7 @@ type MuleRetryObservation =
       delayMs: number;
       dueAt: number;
       errorMessage: string;
+      cause?: SupplierCause;
     }
   | {
       type: "retry_attempt_started";
@@ -37,10 +38,80 @@ type MuleRetryObservation =
       attempt: number;
       success: boolean;
       finalError?: string;
+      cause?: SupplierCause;
     };
 ```
 
 One observed typed-retry event around a single assistant call.
+
+#### Union Members
+
+##### Type Literal
+
+```ts
+{
+  type: "retry_scheduled";
+  run: MuleIdentity;
+  turn: MuleIdentity;
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  dueAt: number;
+  errorMessage: string;
+  cause?: SupplierCause;
+}
+```
+
+| Name           | Type                                      | Description                                                             |
+| -------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `type`         | `"retry_scheduled"`                       | -                                                                       |
+| `run`          | [`MuleIdentity`](index.md#muleidentity)   | -                                                                       |
+| `turn`         | [`MuleIdentity`](index.md#muleidentity)   | -                                                                       |
+| `attempt`      | `number`                                  | -                                                                       |
+| `maxAttempts`  | `number`                                  | -                                                                       |
+| `delayMs`      | `number`                                  | -                                                                       |
+| `dueAt`        | `number`                                  | -                                                                       |
+| `errorMessage` | `string`                                  | -                                                                       |
+| `cause?`       | [`SupplierCause`](index.md#suppliercause) | Why the supplier failed, when typed facts say so; never provider prose. |
+
+---
+
+##### Type Literal
+
+```ts
+{
+  type: "retry_attempt_started";
+  run: MuleIdentity;
+  turn: MuleIdentity;
+  attempt: number;
+}
+```
+
+---
+
+##### Type Literal
+
+```ts
+{
+  type: "retry_finished";
+  run: MuleIdentity;
+  turn: MuleIdentity;
+  attempt: number;
+  success: boolean;
+  finalError?: string;
+  cause?: SupplierCause;
+}
+```
+
+| Name          | Type                                      | Description                                                             |
+| ------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `type`        | `"retry_finished"`                        | -                                                                       |
+| `run`         | [`MuleIdentity`](index.md#muleidentity)   | -                                                                       |
+| `turn`        | [`MuleIdentity`](index.md#muleidentity)   | -                                                                       |
+| `attempt`     | `number`                                  | -                                                                       |
+| `success`     | `boolean`                                 | -                                                                       |
+| `finalError?` | `string`                                  | -                                                                       |
+| `cause?`      | [`SupplierCause`](index.md#suppliercause) | Why the supplier failed, when typed facts say so; never provider prose. |
 
 ---
 

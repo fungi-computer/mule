@@ -59,6 +59,8 @@ import type {
   MuleToolResult,
 } from "./contract.js";
 
+import { supplierCause, type SupplierCause } from "./model-failure.js";
+
 export type * from "./types.js";
 export { Type } from "typebox";
 export type { MuleRetryObservation } from "./contract.js";
@@ -1003,7 +1005,11 @@ function streamTurnWithRetry(
           attempt: retries,
         });
       });
-    const prepareRetry = (errorMessage: string, after?: number) =>
+    const prepareRetry = (
+      errorMessage: string,
+      after?: number,
+      known: RetryCause = {},
+    ) =>
       Effect.gen(function* () {
         if (policy === undefined)
           return yield* Effect.fail(
@@ -1038,6 +1044,7 @@ function streamTurnWithRetry(
           delayMs,
           dueAt,
           errorMessage: lastError,
+          ...known,
         };
       });
 
@@ -1122,6 +1129,7 @@ function streamTurnWithRetry(
             retry = yield* prepareRetry(
               message.errorMessage ?? "Unknown error",
               after,
+              retryCause(message),
             );
           }
         }
@@ -1143,7 +1151,11 @@ function streamTurnWithRetry(
           };
           retry =
             message.stopReason === "error" && message.errorMessage !== undefined
-              ? { ...terminal, finalError: message.errorMessage }
+              ? {
+                  ...terminal,
+                  finalError: message.errorMessage,
+                  ...retryCause(message),
+                }
               : terminal;
         }
         // The recorder receives one decision boundary. No await can expose a
@@ -1167,6 +1179,15 @@ function streamTurnWithRetry(
       ),
     );
   });
+}
+
+type RetryCause = Readonly<{ cause?: SupplierCause }>;
+
+/** The closed cause of a failed reply; nothing when only prose names it. */
+function retryCause(message: AssistantMessage): RetryCause {
+  if (message.modelFailure === undefined) return {};
+  const cause = supplierCause(message.modelFailure.cause);
+  return cause.kind === "unknown" ? {} : { cause };
 }
 
 const statusFor = (message: AssistantMessage): MuleRunOutcome["status"] =>

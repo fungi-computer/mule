@@ -1,3 +1,4 @@
+import { onTestFinished, vi } from "vitest";
 import { fauxModel } from "../src/testing.js";
 import type {
   Api,
@@ -31,6 +32,43 @@ export function deferred<A = void>(): Deferred<A> {
     settle = resolve;
   });
   return { promise, resolve: settle };
+}
+
+/**
+ * Stop the clock for the rest of this test: model deadlines, retry delays and
+ * provider timers then see only the time the test lets pass, so a busy host
+ * cannot spend a 20 ms deadline before a provider's first event arrives.
+ */
+export function holdModelClock(): void {
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "performance",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+/** Let held time pass, one due timer at a time, until the operation settles. */
+export async function passTimeUntil<A>(operation: Promise<A>): Promise<A> {
+  const state = { settled: false };
+  const settle = () => {
+    state.settled = true;
+  };
+  operation.then(settle, settle);
+  while (!state.settled) {
+    // Everything already runnable finishes before time moves again.
+    for (let turn = 0; turn < 20; turn++)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    await vi.advanceTimersToNextTimerAsync();
+  }
+  return operation;
 }
 
 /** Pi's faux provider plus the settings every faux Mule run needs. */

@@ -9,13 +9,19 @@ import type {
   MuleStreamFunction,
 } from "../src/contract.js";
 import { run } from "../src/effect.js";
-import { fauxRun, userMessage } from "./support.js";
+import {
+  fauxRun,
+  holdModelClock,
+  passTimeUntil,
+  userMessage,
+} from "./support.js";
 
 type Mode = "never" | "silent" | "trickle" | "output";
 
 it.each<Mode>(["never", "silent", "trickle", "output"])(
   "bounds a %s provider, preserves partials and permits the next prompt",
   async (mode) => {
+    holdModelClock();
     const { settings } = fauxRun([]);
     const emitted: MuleEvent[] = [];
     let calls = 0;
@@ -57,29 +63,31 @@ it.each<Mode>(["never", "silent", "trickle", "output"])(
       return events;
     };
     const started = Date.now();
-    const failed = await Effect.runPromise(
-      run(
-        {
-          ...settings,
-          stream,
-          retryable: () => false,
-          retry: {
-            enabled: true,
-            maxRetries: 3,
-            baseDelayMs: 1,
-            maxAgentDelayMs: 1,
+    const failed = await passTimeUntil(
+      Effect.runPromise(
+        run(
+          {
+            ...settings,
+            stream,
+            retryable: () => false,
+            retry: {
+              enabled: true,
+              maxRetries: 3,
+              baseDelayMs: 1,
+              maxAgentDelayMs: 1,
+            },
+            modelStreamLimits: {
+              firstEventMs: 20,
+              attemptMs: 45,
+              outputBytes: 1024,
+            },
+            modelStreamIdleTimeoutMs: 20,
           },
-          modelStreamLimits: {
-            firstEventMs: 20,
-            attemptMs: 45,
-            outputBytes: 1024,
-          },
-          modelStreamIdleTimeoutMs: 20,
-        },
-        (event) =>
-          Effect.sync(() => {
-            emitted.push(event);
-          }),
+          (event) =>
+            Effect.sync(() => {
+              emitted.push(event);
+            }),
+        ),
       ),
     );
     expect(Date.now() - started).toBeLessThan(2_000);
@@ -106,12 +114,12 @@ it.each<Mode>(["never", "silent", "trickle", "output"])(
     }
     const diagnostic = failed.message.errorMessage ?? "";
     const kind = {
-      never: "first event timed out",
-      silent: "stream timed out \\(silence\\)",
-      trickle: "attempt timed out",
-      output: "output limit exceeded",
+      never: "first event timed out after 20 ms",
+      silent: "stream timed out (silence) after 20 ms",
+      trickle: "attempt timed out after 45 ms",
+      output: "output limit exceeded after 0 ms",
     }[mode];
-    expect(diagnostic).toMatch(new RegExp(`Model ${kind} after \\d+ ms`, "u"));
+    expect(diagnostic).toContain(`Model ${kind}`);
     const metrics = /max provider gap (\d+) ms, streamed (\d+) bytes/u.exec(
       diagnostic,
     );
@@ -145,6 +153,7 @@ it.each([
 ])(
   "does not count $name toward the repeated whole-attempt timeout limit",
   async ({ resumeAttempt, transientFailures }) => {
+    holdModelClock();
     const { settings } = fauxRun([
       fauxAssistantMessage("", {
         stopReason: "error",
@@ -177,29 +186,31 @@ it.each([
       );
       return events;
     };
-    const outcome = await Effect.runPromise(
-      run({
-        ...settings,
-        stream,
-        retryable: () => true,
-        retry: {
-          enabled: true,
-          maxRetries: 10,
-          baseDelayMs: 1,
-          maxAgentDelayMs: 1,
-        },
-        modelStreamLimits: { attemptMs: 30 },
-        resume:
-          resumeAttempt === 0
-            ? undefined
-            : {
-                kind: "retry",
-                phase: "waiting",
-                attempt: resumeAttempt,
-                maxAttempts: 10,
-                dueAt: Date.now(),
-              },
-      }),
+    const outcome = await passTimeUntil(
+      Effect.runPromise(
+        run({
+          ...settings,
+          stream,
+          retryable: () => true,
+          retry: {
+            enabled: true,
+            maxRetries: 10,
+            baseDelayMs: 1,
+            maxAgentDelayMs: 1,
+          },
+          modelStreamLimits: { attemptMs: 30 },
+          resume:
+            resumeAttempt === 0
+              ? undefined
+              : {
+                  kind: "retry",
+                  phase: "waiting",
+                  attempt: resumeAttempt,
+                  maxAttempts: 10,
+                  dueAt: Date.now(),
+                },
+        }),
+      ),
     );
     expect(calls).toBe(transientFailures + 2);
     expect(outcome.status).toBe("failed");
@@ -307,6 +318,7 @@ it("does not allocate a deadline timer for every provider delta", async () => {
 it.each(["success", "failure"] as const)(
   "settles listener %s before reporting an expired model deadline",
   async (listenerOutcome) => {
+    holdModelClock();
     const { settings } = fauxRun([]);
     const final = fauxAssistantMessage("kept");
     const stream: MuleStreamFunction = () => {
@@ -372,7 +384,7 @@ it.each(["success", "failure"] as const)(
     );
     try {
       await started;
-      await new Promise<void>((resolve) => setTimeout(resolve, 70));
+      await vi.advanceTimersByTimeAsync(70);
       expect(seen).not.toContain("message_end");
       expect(seen).not.toContain("run_end");
     } finally {
@@ -403,6 +415,7 @@ it.each(["success", "failure"] as const)(
 );
 
 it("extends the first-event deadline to the idle bound after progress", async () => {
+  holdModelClock();
   const { settings } = fauxRun([]);
   const final = fauxAssistantMessage("steady");
   const stream: MuleStreamFunction = () => {
@@ -413,13 +426,15 @@ it("extends the first-event deadline to the idle bound after progress", async ()
     }, 80);
     return events;
   };
-  const outcome = await Effect.runPromise(
-    run({
-      ...settings,
-      stream,
-      modelStreamLimits: { firstEventMs: 30, attemptMs: 500 },
-      modelStreamIdleTimeoutMs: 250,
-    }),
+  const outcome = await passTimeUntil(
+    Effect.runPromise(
+      run({
+        ...settings,
+        stream,
+        modelStreamLimits: { firstEventMs: 30, attemptMs: 500 },
+        modelStreamIdleTimeoutMs: 250,
+      }),
+    ),
   );
   expect(outcome.status).toBe("completed");
   expect(outcome.message.content).toEqual([{ type: "text", text: "steady" }]);
