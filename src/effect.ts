@@ -752,6 +752,7 @@ function streamTurn(
       const descriptors = (input.tools ?? []).map((tool) => tool.descriptor);
       if (descriptors.length > 0) piContext.tools = descriptors;
 
+      yield* emit({ type: "model_request", run, turn, attempt });
       const completed = yield* Effect.raceFirst(
         Effect.gen(function* () {
           const response = yield* Effect.tryPromise({
@@ -834,8 +835,10 @@ function streamTurn(
           };
           let next = yield* pull();
           while (!next.done) {
-            const observed = observeEvent(next.value);
             awaitingListener = true;
+            if (!hasEvent)
+              yield* emit({ type: "model_first_event", run, turn, attempt });
+            const observed = observeEvent(next.value);
             yield* observed;
             awaitingListener = false;
             next = yield* pull();

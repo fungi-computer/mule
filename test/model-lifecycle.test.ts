@@ -135,7 +135,12 @@ describe("Mule model lifecycle", () => {
       phase: "model",
       cause: thrown,
     });
-    expect(eventTypes(events)).toEqual(["run_start", "turn_start", "run_end"]);
+    expect(eventTypes(events)).toEqual([
+      "run_start",
+      "turn_start",
+      "model_request",
+      "run_end",
+    ]);
     expect(runEnds(events)[0]?.outcome).toBe("failed");
   });
 });

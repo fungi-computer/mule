@@ -250,6 +250,12 @@ type MuleEvent =
       run: MuleIdentity;
     }
   | {
+      type: "model_request" | "model_first_event";
+      run: MuleIdentity;
+      turn: MuleIdentity;
+      attempt: number;
+    }
+  | {
       type: "model_prompt";
       run: MuleIdentity;
       turn: MuleIdentity;
@@ -339,6 +345,19 @@ Lifecycle emitted around Pi values. Pi messages and events are not rewritten.
 {
   type: "run_start";
   run: MuleIdentity;
+}
+```
+
+---
+
+##### Type Literal
+
+```ts
+{
+  type: "model_request" | "model_first_event";
+  run: MuleIdentity;
+  turn: MuleIdentity;
+  attempt: number;
 }
 ```
 

@@ -116,6 +116,8 @@ describe("Mule cancellation and Promise/Effect parity", () => {
     expect(eventTypes(events)).toEqual([
       "run_start",
       "turn_start",
+      "model_request",
+      "model_first_event",
       "message_start",
       "message_update",
       "message_update",
@@ -278,6 +280,8 @@ describe("Mule cancellation and Promise/Effect parity", () => {
     expect(eventTypes(promiseEvents)).toEqual([
       "run_start",
       "turn_start",
+      "model_request",
+      "model_first_event",
       "message_start",
       "message_update",
       "run_end",

@@ -71,10 +71,21 @@ describe("Mule's Pi loop", () => {
     const outcome = await execution;
 
     expect(outcome.status).toBe("completed");
+    expect(
+      events
+        .filter(
+          (event) =>
+            event.type === "model_request" ||
+            event.type === "model_first_event",
+        )
+        .map((event) => event.type),
+    ).toEqual(["model_request", "model_first_event"]);
     expect(outcome.message.content).toEqual([{ type: "text", text: "hello" }]);
-    expect(events.slice(0, 3).map((event) => event.type)).toEqual([
+    expect(events.slice(0, 5).map((event) => event.type)).toEqual([
       "run_start",
       "turn_start",
+      "model_request",
+      "model_first_event",
       "message_start",
     ]);
     expect(events.slice(-3).map((event) => event.type)).toEqual([

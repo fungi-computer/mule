@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.6
+
+### Patch Changes
+
+- Changes since 0.4.5:
+
+  - fix(agents): settle interrupted turns and show progress
+
 ## 0.4.5
 
 ### Patch Changes

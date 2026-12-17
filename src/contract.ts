@@ -82,6 +82,12 @@ export type MuleCompletedTurn = {
 export type MuleEvent =
   | { readonly type: "run_start"; readonly run: MuleIdentity }
   | {
+      readonly type: "model_request" | "model_first_event";
+      readonly run: MuleIdentity;
+      readonly turn: MuleIdentity;
+      readonly attempt: number;
+    }
+  | {
       /** Exact prompt sent on this model attempt, including after a retry. */
       readonly type: "model_prompt";
       readonly run: MuleIdentity;
