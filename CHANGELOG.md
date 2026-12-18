@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.4.9
+
+### Patch Changes
+
+- Changes since 0.4.8:
+
+  - fix(oyster): explain a rejected model key in chat
+
 ## 0.4.8
 
 ### Patch Changes
