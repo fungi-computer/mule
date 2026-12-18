@@ -11,6 +11,8 @@
     "package/dist/effect.js",
     "package/dist/index.d.ts",
     "package/dist/index.js",
+    "package/dist/model-failure-entry.d.ts",
+    "package/dist/model-failure-entry.js",
     "package/dist/model-failure-schema.d.ts",
     "package/dist/model-failure-schema.js",
     "package/dist/model-failure.d.ts",

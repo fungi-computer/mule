@@ -1,5 +1,15 @@
 # @fungi.computer/mule
 
+## 0.4.8
+
+### Patch Changes
+
+- Changes since 0.4.7:
+
+  - fix(packages): resync Mule and Knapsack packed-file inventories after the
+    failure entry
+  - fix(parakeet): keep provider runtime out of browser failure displays
+
 ## 0.4.7
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/mule",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Effect-native Pi model and tool loop",
   "type": "module",
@@ -14,6 +14,10 @@
     "./effect": {
       "types": "./dist/effect.d.ts",
       "import": "./dist/effect.js"
+    },
+    "./model-failure": {
+      "types": "./dist/model-failure-entry.d.ts",
+      "import": "./dist/model-failure-entry.js"
     },
     "./assistant-text": {
       "types": "./dist/assistant-text.d.ts",
