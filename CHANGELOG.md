@@ -1,5 +1,16 @@
 # @fungi.computer/mule
 
+## 0.4.11
+
+### Patch Changes
+
+- Changes since 0.4.10:
+
+  - fix(tooling): pack each package once for every stranger proof
+
+- Updated dependencies
+  - @fungi.computer/cairn@0.1.2
+
 ## 0.4.10
 
 ### Patch Changes
