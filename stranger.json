@@ -19,6 +19,8 @@
     "package/dist/model-failure.js",
     "package/dist/pi-options.d.ts",
     "package/dist/pi-options.js",
+    "package/dist/pi-stream.d.ts",
+    "package/dist/pi-stream.js",
     "package/dist/provider-data.d.ts",
     "package/dist/provider-data.js",
     "package/dist/provider-model.d.ts",

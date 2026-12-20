@@ -1,4 +1,4 @@
-// Mule's provider-neutral public data contract, matching pi-ai 1.5.2.
+// Mule's provider-neutral public data contract, matching pi-ai 1.10.0.
 // Copyright (c) 2025 Mario Zechner, MIT; see THIRD_PARTY_NOTICES.
 // Provider implementations and their SDK declarations stay private. The two
 // schema leaves below contain only TypeBox data, with no provider imports.

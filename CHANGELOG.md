@@ -1,5 +1,15 @@
 # @fungi.computer/mule
 
+## 0.4.10
+
+### Patch Changes
+
+- Changes since 0.4.9:
+
+  - fix(mule): generate the packed stream adapter inventory
+  - perf(mule): narrow the lazy Pi stream adapter
+  - fix(mule): release the pi-ai 1.10 provider update
+
 ## 0.4.9
 
 ### Patch Changes
