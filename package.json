@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/mule",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Effect-native Pi model and tool loop",
   "type": "module",

@@ -245,6 +245,12 @@ export type MuleRunSettings = {
    * permits retry; unknown messages return false, never a decision from prose.
    */
   readonly retryable: (message: AssistantMessage) => boolean;
+  /**
+   * Whether a request one of Mule's own limits cut off may be sent again. The
+   * provider may already have charged for it, so only a host that accepts
+   * paying twice says true; absent means no.
+   */
+  readonly retryAfterLimit?: boolean | undefined;
   /** Provider's bounded Retry-After evidence for the last assistant error. */
   readonly retryAfterMs?:
     ((message: AssistantMessage) => number | undefined) | undefined;

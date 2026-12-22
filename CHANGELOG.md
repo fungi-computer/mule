@@ -1,5 +1,14 @@
 # @fungi.computer/mule
 
+## 0.4.12
+
+### Patch Changes
+
+- Changes since 0.4.11:
+
+  - fix(inference): stop paying twice for a cut-off answer and shorten long
+    chats
+
 ## 0.4.11
 
 ### Patch Changes

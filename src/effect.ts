@@ -92,6 +92,15 @@ const modelStreamLimits = {
  * detail with no Pi equivalent, so it stays a constant, not host config.
  */
 const providerIteratorReleaseGraceMs = 1_000;
+/** What a person reads first; the measurements after it are for diagnosis. */
+const limitSentences = {
+  "first event timed out":
+    "The model did not answer in time, so this request was stopped.",
+  "stream timed out (silence)":
+    "The model went silent, so this request was stopped.",
+  "attempt timed out": "The answer took too long, so it was stopped.",
+  "output limit exceeded": "The answer grew too long, so it was stopped.",
+} as const;
 const modelLimitCause = Symbol("Mule model limit");
 const modelAttemptLimitCause = Symbol("Mule model attempt limit");
 
@@ -658,10 +667,10 @@ function streamTurn(
       let outputBytes = 0;
       const encoder = new TextEncoder();
       let hasEvent = false;
-      const limitError = (kind: string) =>
+      const limitError = (kind: keyof typeof limitSentences) =>
         failure(
           "model",
-          `Model ${kind} after ${String(Math.round(performance.now() - startedAt))} ms (max provider gap ${String(Math.round(Math.max(maxGapMs, performance.now() - lastEventAt)))} ms, streamed ${String(outputBytes)} bytes)${kind === "attempt timed out" ? ". Write big content with file tools instead of one giant response." : ""}`,
+          `${limitSentences[kind]} Model ${kind} after ${String(Math.round(performance.now() - startedAt))} ms (max provider gap ${String(Math.round(Math.max(maxGapMs, performance.now() - lastEventAt)))} ms, streamed ${String(outputBytes)} bytes)${kind === "attempt timed out" ? ". Write big content with file tools instead of one giant response." : ""}`,
           kind === "attempt timed out"
             ? modelAttemptLimitCause
             : modelLimitCause,
@@ -1116,7 +1125,9 @@ function streamTurnWithRetry(
         ) {
           const retryable = yield* Effect.try({
             try: () =>
-              streamed.limitReached === true || input.retryable(message),
+              streamed.limitReached === true
+                ? input.retryAfterLimit === true
+                : input.retryable(message),
             catch: (cause) =>
               failure("model", "Typed model retry decision failed", cause),
           });

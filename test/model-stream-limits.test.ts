@@ -18,9 +18,17 @@ import {
 
 type Mode = "never" | "silent" | "trickle" | "output";
 
-it.each<Mode>(["never", "silent", "trickle", "output"])(
-  "bounds a %s provider, preserves partials and permits the next prompt",
-  async (mode) => {
+const modes: readonly Mode[] = ["never", "silent", "trickle", "output"];
+// A cut-off request may already have been charged. Mule used to send it again
+// whatever its host said, so one hung call became four paid ones.
+it.each(
+  modes.flatMap((mode) => [
+    { mode, retryAfterLimit: undefined },
+    { mode, retryAfterLimit: true },
+  ]),
+)(
+  "bounds a $mode provider (retryAfterLimit: $retryAfterLimit), preserves partials and permits the next prompt",
+  async ({ mode, retryAfterLimit }) => {
     holdModelClock();
     const { settings } = fauxRun([]);
     const emitted: MuleEvent[] = [];
@@ -69,7 +77,9 @@ it.each<Mode>(["never", "silent", "trickle", "output"])(
           {
             ...settings,
             stream,
-            retryable: () => false,
+            // Never asked about a limit: the answer is `retryAfterLimit`.
+            retryable: () => retryAfterLimit !== true,
+            retryAfterLimit,
             retry: {
               enabled: true,
               maxRetries: 3,
@@ -91,7 +101,8 @@ it.each<Mode>(["never", "silent", "trickle", "output"])(
       ),
     );
     expect(Date.now() - started).toBeLessThan(2_000);
-    const expectedCalls = mode === "trickle" ? 2 : 4;
+    const expectedCalls =
+      retryAfterLimit !== true ? 1 : mode === "trickle" ? 2 : 4;
     expect(calls).toBe(expectedCalls);
     expect(failed.status).toBe("failed");
     expect(failed.message.content).toEqual(
@@ -105,8 +116,14 @@ it.each<Mode>(["never", "silent", "trickle", "output"])(
         .filter((event) => event.type === "message_end")
         .at(-1);
       expect(terminal).toMatchObject({
-        retry: { type: "retry_finished", success: false, attempt: 1 },
+        retry: {
+          type: "retry_finished",
+          success: false,
+          attempt: expectedCalls - 1,
+        },
       });
+    } else if (retryAfterLimit !== true) {
+      expect(failed.message.errorMessage).toMatch(/^The (?:model|answer) /u);
     } else {
       expect(failed.message.errorMessage).toMatch(
         /failed 4 times on this conversation/u,
@@ -192,6 +209,7 @@ it.each([
           ...settings,
           stream,
           retryable: () => true,
+          retryAfterLimit: true,
           retry: {
             enabled: true,
             maxRetries: 10,

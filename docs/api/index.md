@@ -739,6 +739,16 @@ retry; unknown messages return false, never a decision from prose.
 
 `boolean`
 
+##### retryAfterLimit?
+
+```ts
+readonly optional retryAfterLimit?: boolean;
+```
+
+Whether a request one of Mule's own limits cut off may be sent again. The
+provider may already have charged for it, so only a host that accepts paying
+twice says true; absent means no.
+
 ##### retryAfterMs?
 
 ```ts
