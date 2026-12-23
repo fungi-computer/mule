@@ -33,8 +33,6 @@ it.each([
   { code: "tools_unsupported" },
   { code: "request_failed" },
   { code: "supplier_timeout" },
-  { code: "ai_rate_limited" },
-  { code: "ai_limit_unavailable" },
 ] satisfies ModelFailure["cause"][])(
   "round-trips typed $code facts without a text protocol",
   (cause) => {

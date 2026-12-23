@@ -1,5 +1,14 @@
 # @fungi.computer/mule
 
+## 0.4.14
+
+### Patch Changes
+
+- Changes since 0.4.13:
+
+  - fix(ai): remove retired media count refusals
+  - fix(hub): remove hosted ai call-count admission
+
 ## 0.4.13
 
 ### Patch Changes

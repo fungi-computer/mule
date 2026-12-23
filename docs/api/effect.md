@@ -23,7 +23,7 @@ type MuleRetryObservation =
       delayMs: number;
       dueAt: number;
       errorMessage: string;
-      cause?: ModelCallCause;
+      cause?: SupplierCause;
     }
   | {
       type: "retry_attempt_started";
@@ -38,7 +38,7 @@ type MuleRetryObservation =
       attempt: number;
       success: boolean;
       finalError?: string;
-      cause?: ModelCallCause;
+      cause?: SupplierCause;
     };
 ```
 
@@ -58,21 +58,21 @@ One observed typed-retry event around a single assistant call.
   delayMs: number;
   dueAt: number;
   errorMessage: string;
-  cause?: ModelCallCause;
+  cause?: SupplierCause;
 }
 ```
 
-| Name           | Type                                        | Description                                                            |
-| -------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `type`         | `"retry_scheduled"`                         | -                                                                      |
-| `run`          | [`MuleIdentity`](index.md#muleidentity)     | -                                                                      |
-| `turn`         | [`MuleIdentity`](index.md#muleidentity)     | -                                                                      |
-| `attempt`      | `number`                                    | -                                                                      |
-| `maxAttempts`  | `number`                                    | -                                                                      |
-| `delayMs`      | `number`                                    | -                                                                      |
-| `dueAt`        | `number`                                    | -                                                                      |
-| `errorMessage` | `string`                                    | -                                                                      |
-| `cause?`       | [`ModelCallCause`](index.md#modelcallcause) | Why the call failed, including host admission; never diagnostic prose. |
+| Name           | Type                                      | Description                                                            |
+| -------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
+| `type`         | `"retry_scheduled"`                       | -                                                                      |
+| `run`          | [`MuleIdentity`](index.md#muleidentity)   | -                                                                      |
+| `turn`         | [`MuleIdentity`](index.md#muleidentity)   | -                                                                      |
+| `attempt`      | `number`                                  | -                                                                      |
+| `maxAttempts`  | `number`                                  | -                                                                      |
+| `delayMs`      | `number`                                  | -                                                                      |
+| `dueAt`        | `number`                                  | -                                                                      |
+| `errorMessage` | `string`                                  | -                                                                      |
+| `cause?`       | [`SupplierCause`](index.md#suppliercause) | Why the call failed, including host admission; never diagnostic prose. |
 
 ---
 
@@ -99,19 +99,19 @@ One observed typed-retry event around a single assistant call.
   attempt: number;
   success: boolean;
   finalError?: string;
-  cause?: ModelCallCause;
+  cause?: SupplierCause;
 }
 ```
 
-| Name          | Type                                        | Description                                                            |
-| ------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `type`        | `"retry_finished"`                          | -                                                                      |
-| `run`         | [`MuleIdentity`](index.md#muleidentity)     | -                                                                      |
-| `turn`        | [`MuleIdentity`](index.md#muleidentity)     | -                                                                      |
-| `attempt`     | `number`                                    | -                                                                      |
-| `success`     | `boolean`                                   | -                                                                      |
-| `finalError?` | `string`                                    | -                                                                      |
-| `cause?`      | [`ModelCallCause`](index.md#modelcallcause) | Why the call failed, including host admission; never diagnostic prose. |
+| Name          | Type                                      | Description                                                            |
+| ------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
+| `type`        | `"retry_finished"`                        | -                                                                      |
+| `run`         | [`MuleIdentity`](index.md#muleidentity)   | -                                                                      |
+| `turn`        | [`MuleIdentity`](index.md#muleidentity)   | -                                                                      |
+| `attempt`     | `number`                                  | -                                                                      |
+| `success`     | `boolean`                                 | -                                                                      |
+| `finalError?` | `string`                                  | -                                                                      |
+| `cause?`      | [`SupplierCause`](index.md#suppliercause) | Why the call failed, including host admission; never diagnostic prose. |
 
 ---
 
@@ -2058,9 +2058,9 @@ Re-exports [ModelFailure](index.md#modelfailure)
 
 ---
 
-### ModelCallCause
+### SupplierCause
 
-Re-exports [ModelCallCause](index.md#modelcallcause)
+Re-exports [SupplierCause](index.md#suppliercause)
 
 ---
 
@@ -2070,27 +2070,9 @@ Re-exports [ProviderRejection](index.md#providerrejection)
 
 ---
 
-### SupplierCause
-
-Re-exports [SupplierCause](index.md#suppliercause)
-
----
-
 ### SupplierCauseKind
 
 Re-exports [SupplierCauseKind](index.md#suppliercausekind)
-
----
-
-### modelCallCause
-
-Re-exports [modelCallCause](index.md#modelcallcause-1)
-
----
-
-### modelCallCauseSentence
-
-Re-exports [modelCallCauseSentence](index.md#modelcallcausesentence)
 
 ---
 

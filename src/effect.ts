@@ -24,17 +24,11 @@ import { prepareProviderContext, streamPi } from "./provider.js";
 export { normalizeModel, providerDisplayNames } from "./provider-model.js";
 export type {
   ModelFailure,
-  ModelCallCause,
-  ProviderRejection,
   SupplierCause,
+  ProviderRejection,
   SupplierCauseKind,
 } from "./model-failure.js";
-export {
-  modelCallCause,
-  modelCallCauseSentence,
-  supplierCause,
-  supplierCauseSentence,
-} from "./model-failure.js";
+export { supplierCause, supplierCauseSentence } from "./model-failure.js";
 export { ModelFailureSchema } from "./model-failure-schema.js";
 import type {
   AssistantMessage,
@@ -71,7 +65,7 @@ import type {
   MuleToolResult,
 } from "./contract.js";
 
-import { modelCallCause, type ModelCallCause } from "./model-failure.js";
+import { supplierCause, type SupplierCause } from "./model-failure.js";
 
 export type * from "./types.js";
 export { Type } from "typebox";
@@ -1219,12 +1213,12 @@ function streamTurnWithRetry(
   });
 }
 
-type RetryCause = Readonly<{ cause?: ModelCallCause }>;
+type RetryCause = Readonly<{ cause?: SupplierCause }>;
 
 /** The closed cause of a failed reply; nothing when only prose names it. */
 function retryCause(message: AssistantMessage): RetryCause {
   if (message.modelFailure === undefined) return {};
-  const cause = modelCallCause(message.modelFailure.cause);
+  const cause = supplierCause(message.modelFailure.cause);
   return cause.kind === "unknown" ? {} : { cause };
 }
 

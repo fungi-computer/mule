@@ -3,17 +3,11 @@ export { streamPi as streamModel } from "./provider.js";
 export { normalizeModel, providerDisplayNames } from "./provider-model.js";
 export type {
   ModelFailure,
-  ModelCallCause,
-  ProviderRejection,
   SupplierCause,
+  ProviderRejection,
   SupplierCauseKind,
 } from "./model-failure.js";
-export {
-  modelCallCause,
-  modelCallCauseSentence,
-  supplierCause,
-  supplierCauseSentence,
-} from "./model-failure.js";
+export { supplierCause, supplierCauseSentence } from "./model-failure.js";
 import type { Message, Tool, ToolCall } from "./types.js";
 export {
   isRetryableProviderRejection,

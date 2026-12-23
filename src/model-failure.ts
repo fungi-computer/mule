@@ -27,11 +27,7 @@ export type ModelFailure = Readonly<{
           /** The supplier call exceeded its first-byte, idle or total bound. */
           | "supplier_timeout"
           /** The Team's credit cannot cover the request; adding credit is the fix. */
-          | "insufficient_credit"
-          /** The host's Team allowance, before any supplier call. */
-          | "ai_rate_limited"
-          /** The host cannot check admission, before any supplier call. */
-          | "ai_limit_unavailable";
+          | "insufficient_credit";
       }>;
 }>;
 
@@ -96,8 +92,6 @@ export function supplierCause(cause: ModelFailure["cause"]): SupplierCause {
     case "tools_unsupported":
     case "request_failed":
     case "insufficient_credit":
-    case "ai_rate_limited":
-    case "ai_limit_unavailable":
       return { kind: "unknown" };
   }
 }
@@ -122,32 +116,4 @@ export function supplierCauseSentence(cause: SupplierCause): string {
   return cause.kind === "auth"
     ? `${sentence} If you added an API key, check it in Settings → Vault.`
     : sentence;
-}
-
-/** A bounded model-call cause distinguishes host admission from supplier failures. */
-export type ModelCallCause =
-  | SupplierCause
-  | Readonly<{ kind: "ai_rate_limited" }>
-  | Readonly<{ kind: "ai_limit_unavailable" }>;
-
-/** Classify host-owned admission before consulting supplier evidence. */
-export function modelCallCause(cause: ModelFailure["cause"]): ModelCallCause {
-  return cause.code === "ai_rate_limited" ||
-    cause.code === "ai_limit_unavailable"
-    ? { kind: cause.code }
-    : supplierCause(cause);
-}
-
-/** Session wording depends on whether the Agent is waiting or has stopped. */
-export function modelCallCauseSentence(
-  cause: ModelCallCause,
-  phase: "retry" | "failed",
-): string {
-  if (cause.kind === "ai_rate_limited")
-    return phase === "retry"
-      ? "Your Team is making a lot of AI calls right now. The Agent waits a minute and goes on."
-      : "Your Team made more AI calls than allowed per minute. Send a message to go on.";
-  if (cause.kind === "ai_limit_unavailable")
-    return "Fungi can't start AI calls right now. Try again in a minute.";
-  return supplierCauseSentence(cause);
 }
