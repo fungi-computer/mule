@@ -1,4 +1,4 @@
-import type { SupplierCause } from "./model-failure.js";
+import type { ModelCallCause } from "./model-failure.js";
 import type {
   Api,
   AssistantMessage,
@@ -267,8 +267,8 @@ export type MuleRetryObservation =
       readonly delayMs: number;
       readonly dueAt: number;
       readonly errorMessage: string;
-      /** Why the supplier failed, when typed facts say so; never provider prose. */
-      readonly cause?: SupplierCause;
+      /** Why the call failed, including host admission; never diagnostic prose. */
+      readonly cause?: ModelCallCause;
     }
   | {
       readonly type: "retry_attempt_started";
@@ -283,8 +283,8 @@ export type MuleRetryObservation =
       readonly attempt: number;
       readonly success: boolean;
       readonly finalError?: string;
-      /** Why the supplier failed, when typed facts say so; never provider prose. */
-      readonly cause?: SupplierCause;
+      /** Why the call failed, including host admission; never diagnostic prose. */
+      readonly cause?: ModelCallCause;
     };
 
 /** Honest terminal result of one Mule invocation. */

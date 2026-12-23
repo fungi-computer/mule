@@ -1029,12 +1029,15 @@ type ModelFailure = Readonly<{
           | "tools_unsupported"
           | "request_failed"
           | "supplier_timeout"
-          | "insufficient_credit";
+          | "insufficient_credit"
+          | "ai_rate_limited"
+          | "ai_limit_unavailable";
       }>;
 }>;
 ```
 
-A provider identity and typed cause, independent of diagnostic/provider prose.
+A model adapter identity and typed cause, independent of diagnostic/provider
+prose.
 
 ---
 
@@ -1067,6 +1070,23 @@ type SupplierCause = Readonly<{
 ```
 
 A bounded supplier cause with the HTTP status when one exists.
+
+---
+
+### ModelCallCause
+
+```ts
+type ModelCallCause =
+  | SupplierCause
+  | Readonly<{
+      kind: "ai_rate_limited";
+    }>
+  | Readonly<{
+      kind: "ai_limit_unavailable";
+    }>;
+```
+
+A bounded model-call cause distinguishes host admission from supplier failures.
 
 ---
 
@@ -1127,9 +1147,9 @@ Classify typed failure facts. Only closed codes and a numeric status are read.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"` \| `"insufficient_credit"`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"` \| `"insufficient_credit"` \| `"ai_rate_limited"` \| `"ai_limit_unavailable"`; \}\> |
 
 #### Returns
 
@@ -1151,6 +1171,47 @@ us (429)."
 | Parameter | Type                              |
 | --------- | --------------------------------- |
 | `cause`   | [`SupplierCause`](#suppliercause) |
+
+#### Returns
+
+`string`
+
+---
+
+### modelCallCause()
+
+```ts
+function modelCallCause(cause): ModelCallCause;
+```
+
+Classify host-owned admission before consulting supplier evidence.
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"` \| `"insufficient_credit"` \| `"ai_rate_limited"` \| `"ai_limit_unavailable"`; \}\> |
+
+#### Returns
+
+[`ModelCallCause`](#modelcallcause)
+
+---
+
+### modelCallCauseSentence()
+
+```ts
+function modelCallCauseSentence(cause, phase): string;
+```
+
+Session wording depends on whether the Agent is waiting or has stopped.
+
+#### Parameters
+
+| Parameter | Type                                |
+| --------- | ----------------------------------- |
+| `cause`   | [`ModelCallCause`](#modelcallcause) |
+| `phase`   | `"retry"` \| `"failed"`             |
 
 #### Returns
 

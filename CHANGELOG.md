@@ -1,5 +1,14 @@
 # @fungi.computer/mule
 
+## 0.4.13
+
+### Patch Changes
+
+- Changes since 0.4.12:
+
+  - fix: distinguish team ai capacity from supplier failures
+  - fix(session-wire): record whose words a failed reply holds
+
 ## 0.4.12
 
 ### Patch Changes

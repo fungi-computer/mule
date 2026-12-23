@@ -1,5 +1,8 @@
 // Browser clients can explain model failures without loading a provider.
 export {
+  modelCallCause,
+  modelCallCauseSentence,
+  type ModelCallCause,
   supplierCause,
   supplierCauseSentence,
   type ModelFailure,

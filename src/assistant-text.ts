@@ -44,3 +44,50 @@ export function assistantTextBlocks(
     hasFinal && phase === "commentary" ? [] : [text],
   );
 }
+
+/**
+ * Who wrote a reply's text, kept as one of Pi's own message diagnostics: every
+ * released reader accepts that list, while a new message field makes an older
+ * one refuse the whole chat.
+ */
+export const textMarks = {
+  /** The host's own words, such as a refusal, written for the Agent's members. */
+  host: "host_text",
+  /** What the model had written before its reply failed. */
+  model: "model_text",
+} as const;
+
+/** The part of a stored reply that tells whose words it holds. */
+export type MarkedReply = Readonly<{
+  diagnostics?: readonly Readonly<{ type: string }>[] | undefined;
+  errorMessage?: string | undefined;
+}>;
+
+/** What a person reads first when Mule stops a reply; measurements follow it. */
+export const modelLimitSentences = {
+  "first event timed out":
+    "The model did not answer in time, so this request was stopped.",
+  "stream timed out (silence)":
+    "The model went silent, so this request was stopped.",
+  "attempt timed out": "The answer took too long, so it was stopped.",
+  "output limit exceeded": "The answer grew too long, so it was stopped.",
+} as const;
+const repeatedFailure = /^The model failed \d+ times on this conversation: /u;
+
+/**
+ * Whose words a reply holds. A host mark wins. Without a mark, a failed reply
+ * is known to be the model's only when Mule itself had stopped it; any other
+ * is undefined, and must not reach someone who may not read a host's words.
+ */
+export function textWriter(reply: MarkedReply): "host" | "model" | undefined {
+  const marked = (mark: string) =>
+    reply.diagnostics?.some(({ type }) => type === mark) === true;
+  if (marked(textMarks.host)) return "host";
+  if (marked(textMarks.model)) return "model";
+  const reason = reply.errorMessage?.replace(repeatedFailure, "") ?? "";
+  return Object.values(modelLimitSentences).some((sentence) =>
+    reason.startsWith(sentence),
+  )
+    ? "model"
+    : undefined;
+}

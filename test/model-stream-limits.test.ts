@@ -8,6 +8,7 @@ import type {
   MuleEvent,
   MuleStreamFunction,
 } from "../src/contract.js";
+import { textMarks, textWriter } from "../src/assistant-text.js";
 import { run } from "../src/effect.js";
 import {
   fauxRun,
@@ -107,6 +108,9 @@ it.each(
     expect(failed.status).toBe("failed");
     expect(failed.message.content).toEqual(
       mode === "never" ? [] : partialContent,
+    );
+    expect(textWriter({ diagnostics: failed.message.diagnostics })).toBe(
+      mode === "never" ? undefined : "model",
     );
     if (mode === "trickle") {
       expect(failed.modelLimitReason).toContain(
@@ -456,4 +460,56 @@ it("extends the first-event deadline to the idle bound after progress", async ()
   );
   expect(outcome.status).toBe("completed");
   expect(outcome.message.content).toEqual([{ type: "text", text: "steady" }]);
+});
+
+it.each([
+  {
+    name: "text the model streamed",
+    streamed: true,
+    marks: [],
+    writer: "model",
+  },
+  {
+    name: "text no model streamed",
+    streamed: false,
+    marks: [],
+    writer: undefined,
+  },
+  {
+    name: "text its host has marked",
+    streamed: true,
+    marks: [{ type: textMarks.host, timestamp: 1 }],
+    writer: "host",
+  },
+])("records who wrote a failed reply: $name", async (scene) => {
+  const { settings } = fauxRun([]);
+  const failed = {
+    ...fauxAssistantMessage("The first half", {
+      stopReason: "error",
+      errorMessage: "503 upstream: overloaded",
+    }),
+    diagnostics: scene.marks,
+  };
+  const outcome = await Effect.runPromise(
+    run({
+      ...settings,
+      stream: () => {
+        const events = createAssistantMessageEventStream();
+        if (scene.streamed) {
+          events.push({ type: "start", partial: failed });
+          events.push({
+            type: "text_delta",
+            contentIndex: 0,
+            delta: "The first half",
+            partial: failed,
+          });
+        }
+        events.push({ type: "error", reason: "error", error: failed });
+        return events;
+      },
+    }),
+  );
+  // A host finds its own failed replies by identity.
+  expect(outcome.message).toBe(failed);
+  expect(textWriter(outcome.message)).toBe(scene.writer);
 });

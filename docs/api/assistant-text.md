@@ -22,6 +22,59 @@ type AssistantPart = Readonly<{
 
 One assistant content block; only text blocks carry reader-visible text.
 
+---
+
+### MarkedReply
+
+```ts
+type MarkedReply = Readonly<{
+  diagnostics?: readonly Readonly<{
+    type: string;
+  }>[];
+  errorMessage?: string;
+}>;
+```
+
+The part of a stored reply that tells whose words it holds.
+
+## Variables
+
+### textMarks
+
+```ts
+const textMarks: object;
+```
+
+Who wrote a reply's text, kept as one of Pi's own message diagnostics: every
+released reader accepts that list, while a new message field makes an older one
+refuse the whole chat.
+
+#### Type Declaration
+
+| Name                                | Type           | Default value  | Description                                                               |
+| ----------------------------------- | -------------- | -------------- | ------------------------------------------------------------------------- |
+| <a id="property-host"></a> `host`   | `"host_text"`  | `"host_text"`  | The host's own words, such as a refusal, written for the Agent's members. |
+| <a id="property-model"></a> `model` | `"model_text"` | `"model_text"` | What the model had written before its reply failed.                       |
+
+---
+
+### modelLimitSentences
+
+```ts
+const modelLimitSentences: object;
+```
+
+What a person reads first when Mule stops a reply; measurements follow it.
+
+#### Type Declaration
+
+| Name                                                                        | Type                                                               | Default value                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| <a id="property-first-event-timed-out"></a> `first event timed out`         | `"The model did not answer in time, so this request was stopped."` | `"The model did not answer in time, so this request was stopped."` |
+| <a id="property-stream-timed-out-silence"></a> `stream timed out (silence)` | `"The model went silent, so this request was stopped."`            | `"The model went silent, so this request was stopped."`            |
+| <a id="property-attempt-timed-out"></a> `attempt timed out`                 | `"The answer took too long, so it was stopped."`                   | `"The answer took too long, so it was stopped."`                   |
+| <a id="property-output-limit-exceeded"></a> `output limit exceeded`         | `"The answer grew too long, so it was stopped."`                   | `"The answer grew too long, so it was stopped."`                   |
+
 ## Functions
 
 ### assistantTextBlocks()
@@ -46,3 +99,25 @@ progress text ahead of a tool call.
 #### Returns
 
 readonly `string`[]
+
+---
+
+### textWriter()
+
+```ts
+function textWriter(reply): "host" | "model" | undefined;
+```
+
+Whose words a reply holds. A host mark wins. Without a mark, a failed reply is
+known to be the model's only when Mule itself had stopped it; any other is
+undefined, and must not reach someone who may not read a host's words.
+
+#### Parameters
+
+| Parameter | Type                          |
+| --------- | ----------------------------- |
+| `reply`   | [`MarkedReply`](#markedreply) |
+
+#### Returns
+
+`"host"` \| `"model"` \| `undefined`

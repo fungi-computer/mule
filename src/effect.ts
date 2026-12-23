@@ -9,20 +9,32 @@ export {
 // Pi's root entry also evaluates its TypeBox validator compiler and model
 // stores; Mule needs only these leaf helpers, so it imports them directly and
 // keeps that work out of every host's startup.
+import { appendAssistantMessageDiagnostic } from "@earendil-works/pi-ai/utils/diagnostics";
 import { isContextOverflow as piIsContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import {
   DEFAULT_MAX_AGENT_RETRY_DELAY_MS,
   retryDelayMs,
 } from "@earendil-works/pi-ai/utils/retry";
+import {
+  modelLimitSentences,
+  textMarks,
+  textWriter,
+} from "./assistant-text.js";
 import { prepareProviderContext, streamPi } from "./provider.js";
 export { normalizeModel, providerDisplayNames } from "./provider-model.js";
 export type {
   ModelFailure,
+  ModelCallCause,
   ProviderRejection,
   SupplierCause,
   SupplierCauseKind,
 } from "./model-failure.js";
-export { supplierCause, supplierCauseSentence } from "./model-failure.js";
+export {
+  modelCallCause,
+  modelCallCauseSentence,
+  supplierCause,
+  supplierCauseSentence,
+} from "./model-failure.js";
 export { ModelFailureSchema } from "./model-failure-schema.js";
 import type {
   AssistantMessage,
@@ -59,7 +71,7 @@ import type {
   MuleToolResult,
 } from "./contract.js";
 
-import { supplierCause, type SupplierCause } from "./model-failure.js";
+import { modelCallCause, type ModelCallCause } from "./model-failure.js";
 
 export type * from "./types.js";
 export { Type } from "typebox";
@@ -92,17 +104,23 @@ const modelStreamLimits = {
  * detail with no Pi equivalent, so it stays a constant, not host config.
  */
 const providerIteratorReleaseGraceMs = 1_000;
-/** What a person reads first; the measurements after it are for diagnosis. */
-const limitSentences = {
-  "first event timed out":
-    "The model did not answer in time, so this request was stopped.",
-  "stream timed out (silence)":
-    "The model went silent, so this request was stopped.",
-  "attempt timed out": "The answer took too long, so it was stopped.",
-  "output limit exceeded": "The answer grew too long, so it was stopped.",
-} as const;
 const modelLimitCause = Symbol("Mule model limit");
 const modelAttemptLimitCause = Symbol("Mule model attempt limit");
+
+/**
+ * Keep the fact that the model wrote a failed reply's text. The message itself
+ * is marked, not a copy: a host recognises its failed replies by identity.
+ */
+function markModelText(message: AssistantMessage): void {
+  if (
+    textWriter({ diagnostics: message.diagnostics }) === undefined &&
+    message.content.some((part) => part.type === "text" && part.text !== "")
+  )
+    appendAssistantMessageDiagnostic(message, {
+      type: textMarks.model,
+      timestamp: Date.now(),
+    });
+}
 
 /** Apply Pi's maintained context-overflow semantics to an exact Pi message. */
 export function isContextOverflow(
@@ -562,6 +580,7 @@ type StreamedTurn = {
 
 type StreamState = {
   started: boolean;
+  wroteText: boolean;
   terminal: AssistantMessage | undefined;
 };
 
@@ -630,7 +649,11 @@ function streamTurn(
 > {
   const messageIdentity = identity("message", turn);
   let partial: AssistantMessage | undefined;
-  const streamState: StreamState = { started: false, terminal: undefined };
+  const streamState: StreamState = {
+    started: false,
+    wroteText: false,
+    terminal: undefined,
+  };
   return Effect.scoped(
     Effect.gen(function* () {
       const limits = input.modelStreamLimits;
@@ -667,10 +690,10 @@ function streamTurn(
       let outputBytes = 0;
       const encoder = new TextEncoder();
       let hasEvent = false;
-      const limitError = (kind: keyof typeof limitSentences) =>
+      const limitError = (kind: keyof typeof modelLimitSentences) =>
         failure(
           "model",
-          `${limitSentences[kind]} Model ${kind} after ${String(Math.round(performance.now() - startedAt))} ms (max provider gap ${String(Math.round(Math.max(maxGapMs, performance.now() - lastEventAt)))} ms, streamed ${String(outputBytes)} bytes)${kind === "attempt timed out" ? ". Write big content with file tools instead of one giant response." : ""}`,
+          `${modelLimitSentences[kind]} Model ${kind} after ${String(Math.round(performance.now() - startedAt))} ms (max provider gap ${String(Math.round(Math.max(maxGapMs, performance.now() - lastEventAt)))} ms, streamed ${String(outputBytes)} bytes)${kind === "attempt timed out" ? ". Write big content with file tools instead of one giant response." : ""}`,
           kind === "attempt timed out"
             ? modelAttemptLimitCause
             : modelLimitCause,
@@ -786,6 +809,7 @@ function streamTurn(
             maxGapMs = Math.max(maxGapMs, now - lastEventAt);
             lastEventAt = now;
             hasEvent = true;
+            if (event.type === "text_delta") streamState.wroteText = true;
             if (
               event.type === "text_delta" ||
               event.type === "thinking_delta" ||
@@ -866,6 +890,8 @@ function streamTurn(
         }),
         awaitModelStreamDeadline(remainingDeadline, () => awaitingListener),
       );
+      if (completed.stopReason === "error" && streamState.wroteText)
+        markModelText(completed);
       if (streamState.started) context[context.length - 1] = completed;
       else {
         context.push(completed);
@@ -912,6 +938,7 @@ function streamTurn(
               ? `The model failed ${String(attempt)} times on this conversation: ${error.message}`
               : error.message,
         };
+        markModelText(value);
         return Effect.gen(function* () {
           if (!streamState.started) {
             context.push(value);
@@ -1192,12 +1219,12 @@ function streamTurnWithRetry(
   });
 }
 
-type RetryCause = Readonly<{ cause?: SupplierCause }>;
+type RetryCause = Readonly<{ cause?: ModelCallCause }>;
 
 /** The closed cause of a failed reply; nothing when only prose names it. */
 function retryCause(message: AssistantMessage): RetryCause {
   if (message.modelFailure === undefined) return {};
-  const cause = supplierCause(message.modelFailure.cause);
+  const cause = modelCallCause(message.modelFailure.cause);
   return cause.kind === "unknown" ? {} : { cause };
 }
 

@@ -46,6 +46,8 @@ export const ModelFailureSchema: Schema.Codec<ModelFailure> = Schema.Struct({
         "request_failed",
         "supplier_timeout",
         "insufficient_credit",
+        "ai_rate_limited",
+        "ai_limit_unavailable",
       ]),
     }),
   ]),
