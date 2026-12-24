@@ -1,7 +1,18 @@
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { MuleStreamFunction } from "./contract.js";
+import { cutWhileThinking } from "./cut-answer.js";
+import { shortenedByCredit } from "./model-failure.js";
 import { fitRequestImages } from "./request-images.js";
-import type { Api, Context, Message, Model } from "./types.js";
+import type {
+  Api,
+  AssistantMessage,
+  Context,
+  Message,
+  Model,
+} from "./types.js";
+
+const continueAnswer =
+  "Your answer was cut off by a length limit. Continue it exactly where it stopped. Your text is joined to it with nothing in between, so begin with the very next word or sign. Do not repeat any of it and do not mention the cut.";
 
 /**
  * Drop the tool results a provider rejects: a result for a call outside the
@@ -10,6 +21,12 @@ import type { Api, Context, Message, Model } from "./types.js";
  * that carries more than a provider takes. An unanswered call is the
  * Session store's to record; this never invents a result, rewrites the stored
  * transcript or reruns a tool.
+ *
+ * An answer shortened to fit the credit is asked to go on. No provider here
+ * continues a trailing assistant message by itself, so a user message asks for
+ * it. It is derived from the transcript, the same way for every request, and
+ * never stored. An answer that got no further than thinking is left out: OpenAI
+ * refuses reasoning without the item that follows it.
  */
 export function prepareProviderContext(
   model: Model<Api>,
@@ -17,6 +34,16 @@ export function prepareProviderContext(
 ): Context {
   const pending = new Set<string>();
   const messages: Message[] = [];
+  let unfinished: AssistantMessage | undefined;
+  const goOn = () => {
+    if (unfinished === undefined) return;
+    messages.push({
+      role: "user",
+      content: continueAnswer,
+      timestamp: unfinished.timestamp,
+    });
+    unfinished = undefined;
+  };
   for (const message of context.messages) {
     if (message.role === "toolResult") {
       if (pending.delete(message.toolCallId)) messages.push(message);
@@ -28,11 +55,16 @@ export function prepareProviderContext(
       // Pi omits incomplete assistant turns, including their tool calls.
       if (message.stopReason === "error" || message.stopReason === "aborted")
         continue;
+      goOn();
       for (const block of message.content)
         if (block.type === "toolCall") pending.add(block.id);
-    }
+      if (cutWhileThinking(message)) continue;
+      if (shortenedByCredit(message) && pending.size === 0)
+        unfinished = message;
+    } else if (message.role === "user") unfinished = undefined;
     messages.push(message);
   }
+  goOn();
   return normalizeContext({
     ...context,
     messages: [...fitRequestImages(model, messages)],

@@ -31,11 +31,44 @@ export type ModelFailure = Readonly<{
           | "tools_unsupported"
           | "request_failed"
           /** The supplier call exceeded its first-byte, idle or total bound. */
-          | "supplier_timeout"
-          /** The Team's credit cannot cover the request; adding credit is the fix. */
-          | "insufficient_credit";
+          | "supplier_timeout";
+      }>
+    /** The Team's credit cannot cover the request; adding credit is the fix. */
+    | Readonly<{
+        code: "insufficient_credit";
+        /** Free credit this model needs for the request, in dollars: "0.13". */
+        needsUsd?: string;
+        /** Credit was left, but twice in a row too little to finish a step. */
+        cutTwice?: true;
+        /** A cheaper model that the free credit covers now. */
+        cheaper?: Readonly<{
+          providerId: string;
+          modelId: string;
+          name: string;
+        }>;
       }>;
 }>;
+
+/** What a person reads when an answer had to start over twice in a row. */
+export const cutTwiceSentence =
+  "The answer was cut off twice before it could finish a step. Add credit for a longer answer, or use a smaller model.";
+
+/**
+ * Whether an answer stopped at a limit its host set to fit the Team's credit.
+ * The run goes on with another call. That call's own hold decides whether
+ * credit is left, so nothing here guesses.
+ */
+export function shortenedByCredit(
+  message: Readonly<{
+    stopReason: string;
+    modelFailure?: ModelFailure | undefined;
+  }>,
+): boolean {
+  return (
+    message.stopReason === "length" &&
+    message.modelFailure?.cause.code === "insufficient_credit"
+  );
+}
 
 /** Why the model supplier failed, closed so no body, header or key can ride along. */
 export type SupplierCauseKind =
@@ -123,3 +156,15 @@ export function supplierCauseSentence(cause: SupplierCause): string {
     ? `${sentence} If you added an API key, check it in Settings → Vault.`
     : sentence;
 }
+
+/**
+ * How long one model call may take. A reasoning model can be silent for
+ * minutes: OpenAI's Codex client waits 300 s for the next stream event. The
+ * whole call stays under 15 minutes, a host's usual lease on its cost.
+ * Plain numbers: a browser that never reads them leaves them out of its bundle.
+ */
+export const modelCallTimeLimits = {
+  firstEventMs: 300_000,
+  idleMs: 300_000,
+  attemptMs: 840_000,
+} as const;

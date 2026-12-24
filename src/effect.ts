@@ -28,7 +28,11 @@ export type {
   ProviderRejection,
   SupplierCauseKind,
 } from "./model-failure.js";
-export { supplierCause, supplierCauseSentence } from "./model-failure.js";
+export {
+  shortenedByCredit,
+  supplierCause,
+  supplierCauseSentence,
+} from "./model-failure.js";
 export { ModelFailureSchema } from "./model-failure-schema.js";
 import type {
   AssistantMessage,
@@ -65,7 +69,14 @@ import type {
   MuleToolResult,
 } from "./contract.js";
 
-import { supplierCause, type SupplierCause } from "./model-failure.js";
+import { endCutAnswer } from "./cut-answer.js";
+export { answerOutputTokens } from "./cut-answer.js";
+import {
+  modelCallTimeLimits,
+  shortenedByCredit,
+  supplierCause,
+  type SupplierCause,
+} from "./model-failure.js";
 
 export type * from "./types.js";
 export { Type } from "typebox";
@@ -86,9 +97,7 @@ export const piCodingAgentRetryDefaults: RetryPolicy = {
 
 /** Starting safety limits for one provider attempt; hosts may tighten them. Not public: the values are starting points, not a contract. */
 const modelStreamLimits = {
-  firstEventMs: 60_000,
-  idleMs: 120_000,
-  attemptMs: 600_000,
+  ...modelCallTimeLimits,
   outputBytes: 2 * 1024 * 1024,
 } as const;
 
@@ -851,7 +860,11 @@ function streamTurn(
                 });
               }
               case "done": {
-                streamState.terminal = event.message;
+                streamState.terminal = endCutAnswer(
+                  event.message,
+                  streamState.started ? context.slice(0, -1) : context,
+                  input.model.maxTokens,
+                );
                 return Effect.void;
               }
               case "error": {
@@ -1466,7 +1479,11 @@ function selectNextTurn(
     const hasToolCalls = turn.message.content.some(
       (content) => content.type === "toolCall",
     );
-    if ((hasToolCalls && !turn.terminate) || steering.length > 0)
+    if (
+      (hasToolCalls && !turn.terminate) ||
+      shortenedByCredit(turn.message) ||
+      steering.length > 0
+    )
       return { continue: true, pending: steering };
 
     const followUps =
@@ -1620,12 +1637,13 @@ function runLoop(
           completed.modelLimitReason,
         );
       }
-      // Tool results always continue the run: this is where Pi checks its
+      // Tool results and a shortened answer always continue the run: this is where Pi checks its
       // context before the next assistant response (Pi 0.84.4+).
       if (
         input.prepareNextTurn !== undefined &&
         !completed.terminate &&
-        completed.message.content.some((part) => part.type === "toolCall")
+        (shortenedByCredit(completed.message) ||
+          completed.message.content.some((part) => part.type === "toolCall"))
       ) {
         const replaced = yield* input.prepareNextTurn({
           message: completed.message,

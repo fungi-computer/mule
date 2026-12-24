@@ -513,3 +513,24 @@ it.each([
   expect(outcome.message).toBe(failed);
   expect(textWriter(outcome.message)).toBe(scene.writer);
 });
+
+// A reasoning model may send nothing for minutes before and between events.
+it("waits through minutes of honest silence by default", async () => {
+  holdModelClock();
+  const { settings } = fauxRun([]);
+  const final = fauxAssistantMessage("thought about it");
+  const stream: MuleStreamFunction = () => {
+    const events = createAssistantMessageEventStream();
+    setTimeout(() => {
+      events.push({ type: "start", partial: final });
+      setTimeout(() => {
+        events.push({ type: "done", reason: "stop", message: final });
+      }, 290_000);
+    }, 290_000);
+    return events;
+  };
+  const outcome = await passTimeUntil(
+    Effect.runPromise(run({ ...settings, stream })),
+  );
+  expect(outcome.status).toBe("completed");
+});

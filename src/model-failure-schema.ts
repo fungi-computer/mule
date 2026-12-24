@@ -46,8 +46,19 @@ export const ModelFailureSchema: Schema.Codec<ModelFailure> = Schema.Struct({
         "tools_unsupported",
         "request_failed",
         "supplier_timeout",
-        "insufficient_credit",
       ]),
+    }),
+    Schema.Struct({
+      code: Schema.Literal("insufficient_credit"),
+      needsUsd: Schema.optionalKey(Schema.String),
+      cutTwice: Schema.optionalKey(Schema.Literal(true)),
+      cheaper: Schema.optionalKey(
+        Schema.Struct({
+          providerId: Schema.String,
+          modelId: Schema.String,
+          name: Schema.String,
+        }),
+      ),
     }),
   ]),
 });

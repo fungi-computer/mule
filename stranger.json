@@ -7,6 +7,8 @@
     "package/dist/assistant-text.js",
     "package/dist/contract.d.ts",
     "package/dist/contract.js",
+    "package/dist/cut-answer.d.ts",
+    "package/dist/cut-answer.js",
     "package/dist/effect.d.ts",
     "package/dist/effect.js",
     "package/dist/index.d.ts",

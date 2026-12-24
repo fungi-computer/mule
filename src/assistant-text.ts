@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { shortenedByCredit, type ModelFailure } from "./model-failure.js";
 
 /** Pi's OpenAI Responses signature: the message id plus its optional phase. */
 const TextSignature = Schema.fromJsonString(
@@ -43,6 +44,56 @@ export function assistantTextBlocks(
   return texts.flatMap(({ text, phase }) =>
     hasFinal && phase === "commentary" ? [] : [text],
   );
+}
+
+/** What a reader needs of a stored message, from any transcript. */
+export type TranscriptMessage =
+  | Readonly<{
+      role: "assistant";
+      content: readonly AssistantPart[];
+      stopReason: string;
+      modelFailure?: ModelFailure | undefined;
+    }>
+  | Readonly<{ role: "user" | "toolResult" | "system" }>;
+
+/**
+ * The text of the last answer in these messages, for a reader who gets one text
+ * and not the chat. The parts the credit cut off directly before it belong to
+ * it, joined exactly as the model went on, so code and JSON stay whole. A part
+ * that ends in a space has the whole space, so the next one adds none. A failed
+ * try in between is not part of it: the model never saw it. Only a run that
+ * failed at the end gets its own paragraph, because that text is no answer.
+ */
+export function lastAnswerText(messages: readonly TranscriptMessage[]): string {
+  const parts: string[] = [];
+  let failure = "";
+  for (const message of [...messages].reverse()) {
+    if (message.role !== "assistant") {
+      if (parts.length > 0) break;
+      continue;
+    }
+    const goesOn =
+      shortenedByCredit(message) &&
+      !message.content.some(({ type }) => type === "toolCall");
+    if (parts.length === 0 || goesOn) {
+      const text = assistantTextBlocks(message.content).join("");
+      if (parts.length === 0 && message.stopReason === "error") {
+        failure = text;
+        parts.push("");
+      } else parts.unshift(text);
+    } else if (
+      message.stopReason !== "error" &&
+      message.stopReason !== "aborted"
+    )
+      break;
+  }
+  const answer = parts.reduce(
+    (text, part) =>
+      text +
+      (/[^\S\r\n]$/u.test(text) ? part.replace(/^[^\S\r\n]+/u, "") : part),
+    "",
+  );
+  return [answer, failure].filter((text) => text.trim() !== "").join("\n\n");
 }
 
 /**

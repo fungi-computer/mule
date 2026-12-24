@@ -1033,8 +1033,17 @@ type ModelFailure = Readonly<{
           | "setup_required"
           | "tools_unsupported"
           | "request_failed"
-          | "supplier_timeout"
-          | "insufficient_credit";
+          | "supplier_timeout";
+      }>
+    | Readonly<{
+        code: "insufficient_credit";
+        needsUsd?: string;
+        cutTwice?: true;
+        cheaper?: Readonly<{
+          providerId: string;
+          modelId: string;
+          name: string;
+        }>;
       }>;
 }>;
 ```
@@ -1123,6 +1132,28 @@ Pi's maintained stream behind Mule's structural provider port.
 
 ## Functions
 
+### shortenedByCredit()
+
+```ts
+function shortenedByCredit(message): boolean;
+```
+
+Whether an answer stopped at a limit its host set to fit the Team's credit. The
+run goes on with another call. That call's own hold decides whether credit is
+left, so nothing here guesses.
+
+#### Parameters
+
+| Parameter | Type                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------- |
+| `message` | `Readonly`\<\{ `stopReason`: `string`; `modelFailure?`: [`ModelFailure`](#modelfailure); \}\> |
+
+#### Returns
+
+`boolean`
+
+---
+
 ### supplierCause()
 
 ```ts
@@ -1133,9 +1164,9 @@ Classify typed failure facts. Only closed codes and a numeric status are read.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"` \| `"insufficient_credit"`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | \| [`ProviderRejection`](#providerrejection) \| `Readonly`\<\{ `code`: \| `"setup_required"` \| `"tools_unsupported"` \| `"request_failed"` \| `"supplier_timeout"`; \}\> \| `Readonly`\<\{ `code`: `"insufficient_credit"`; `needsUsd?`: `string`; `cutTwice?`: `true`; `cheaper?`: `Readonly`\<\{ `providerId`: `string`; `modelId`: `string`; `name`: `string`; \}\>; \}\> |
 
 #### Returns
 

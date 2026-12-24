@@ -254,6 +254,197 @@ describe("Mule's Pi loop", () => {
       }),
   });
 
+  const shortened = (content: Parameters<typeof fauxAssistantMessage>[0]) => ({
+    ...fauxAssistantMessage(content, { stopReason: "length" }),
+    modelFailure: {
+      provider: "@fungi",
+      cause: { code: "insufficient_credit" as const },
+    },
+  });
+  const refused = {
+    ...fauxAssistantMessage("", {
+      stopReason: "error",
+      errorMessage: "Not enough credit",
+    }),
+    modelFailure: {
+      provider: "@fungi",
+      cause: { code: "insufficient_credit" as const },
+    },
+  };
+  /** Runs to the end and keeps what each model call was asked. */
+  const runWith = async (
+    responses: Parameters<ReturnType<typeof fauxModel>["setResponses"]>[0],
+    tools: MuleTool[] = [],
+  ) => {
+    const faux = fauxModel([]);
+    faux.setResponses(responses);
+    const asked: string[][] = [];
+    const outcome = await Effect.runPromise(
+      run({
+        model: faux.model,
+        retryable: () => false,
+        stream: (model, context, options) => {
+          asked.push(
+            context.messages.map(
+              ({ role, content }) => role + ": " + JSON.stringify(content),
+            ),
+          );
+          return faux.stream(model, context, options);
+        },
+        systemPrompt: "Answer in full.",
+        messages: [userMessage("Do it")],
+        tools,
+      }),
+    );
+    return { asked, outcome };
+  };
+
+  it("goes on by itself after an answer that the credit made shorter", async () => {
+    const { asked, outcome } = await runWith([
+      shortened("One, two,"),
+      shortened(" three,"),
+      fauxAssistantMessage(" four."),
+    ]);
+    expect(asked).toHaveLength(3);
+    // Each part is followed by the request to go on, the same way every time.
+    expect(asked[2]).toHaveLength(6);
+    expect(asked[2]?.slice(0, 4)).toEqual(asked[1]);
+    expect(asked[1]?.at(-1)).toMatch(/^user: .*Do not repeat/u);
+    // Nothing but the answer itself is stored.
+    expect(outcome.status).toBe("completed");
+    expect(outcome.messages.map(({ role }) => role)).toEqual([
+      "assistant",
+      "assistant",
+      "assistant",
+    ]);
+  });
+
+  it.each([
+    ["the last word", "She could see the", "She could see "],
+    ["a closing bracket", '  "id": 2\n  }\n', '  "id": '],
+    ["half a name", "new Intl.DateTime", "new "],
+    ["nothing without a space", "x".repeat(300), "x".repeat(300)],
+  ])("lets the next part write %s again", async (_what, cut, kept) => {
+    const { outcome } = await runWith([
+      shortened(cut),
+      fauxAssistantMessage("rest"),
+    ]);
+    expect(outcome.messages[0]).toMatchObject({ content: [{ text: kept }] });
+  });
+
+  it("asks the question again after a shortened answer without text", async () => {
+    const { asked } = await runWith([
+      shortened([{ type: "thinking", thinking: "Hmm" }]),
+      fauxAssistantMessage("Done."),
+    ]);
+    expect(asked[1]).toEqual(asked[0]);
+  });
+
+  it("stops after a second answer that got no further than thinking", async () => {
+    const thinking = shortened([{ type: "thinking", thinking: "Hmm" }]);
+    const { asked, outcome } = await runWith([
+      thinking,
+      thinking,
+      fauxAssistantMessage("must not run"),
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(outcome.status).toBe("failed");
+    expect(outcome.message).toMatchObject({
+      stopReason: "error",
+      modelFailure: {
+        cause: { code: "insufficient_credit", cutTwice: true },
+      },
+    });
+  });
+
+  it("stops with the refusal, and the text so far, once no credit is left", async () => {
+    const { asked, outcome } = await runWith([
+      shortened("So far"),
+      refused,
+      fauxAssistantMessage("must not run"),
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(outcome.status).toBe("failed");
+    expect(outcome.messages).toMatchObject([
+      { content: [{ text: "So " }], stopReason: "length" },
+      { stopReason: "error" },
+    ]);
+  });
+
+  it("never runs a tool call that the credit cut off, and goes on", async () => {
+    const effects: string[] = [];
+    const { asked, outcome } = await runWith(
+      [
+        shortened([fauxToolCall("edit", { path: "/partial" })]),
+        fauxAssistantMessage("Done."),
+      ],
+      [sideEffectTool(effects)],
+    );
+    expect(effects).toEqual([]);
+    expect(asked).toHaveLength(2);
+    // The model hears that the call did not run; no second request to go on.
+    expect(asked[1]?.at(-1)).toMatch(/^toolResult: /u);
+    expect(outcome.messages[1]).toMatchObject({
+      role: "toolResult",
+      isError: true,
+    });
+  });
+
+  it("stops after the second tool call in a row that the credit cut off", async () => {
+    const effects: string[] = [];
+    const half = shortened([
+      { type: "text", text: "Writing the file." },
+      fauxToolCall("edit", { path: "/partial" }),
+    ]);
+    const { asked, outcome } = await runWith(
+      [half, half, fauxAssistantMessage("must not run")],
+      [sideEffectTool(effects)],
+    );
+    expect(asked).toHaveLength(2);
+    expect(effects).toEqual([]);
+    expect(outcome.status).toBe("failed");
+    expect(outcome.message).toMatchObject({
+      stopReason: "error",
+      modelFailure: {
+        cause: { code: "insufficient_credit", cutTwice: true },
+      },
+    });
+  });
+
+  it("goes on after a cut tool call when the next step was finished", async () => {
+    const effects: string[] = [];
+    const half = shortened([fauxToolCall("edit", { path: "/partial" })]);
+    const { asked, outcome } = await runWith(
+      [
+        half,
+        fauxAssistantMessage([fauxToolCall("edit", { path: "/whole" })], {
+          stopReason: "toolUse",
+        }),
+        half,
+        fauxAssistantMessage("Done."),
+      ],
+      [sideEffectTool(effects)],
+    );
+    expect(asked).toHaveLength(4);
+    expect(outcome.status).toBe("completed");
+  });
+
+  it("ends an answer once its parts reach the model's own longest answer", async () => {
+    // Four characters are one token here, and this model answers up to 16,384.
+    const { maxTokens } = fauxModel([]).model;
+    const part = shortened("word".repeat(maxTokens / 2));
+    const { asked, outcome } = await runWith([
+      part,
+      part,
+      fauxAssistantMessage("must not run"),
+    ]);
+    expect(asked).toHaveLength(2);
+    // It ends the way one call with enough credit ends at that length.
+    expect(outcome.status).toBe("completed");
+    expect(outcome.message.stopReason).toBe("length");
+    expect(outcome.message.modelFailure).toBeUndefined();
+  });
+
   it("runs no tool call from a message aborted mid-tool-call and ends cancelled", async () => {
     // Real providers keep the partial tool-call block when a stream is stopped
     // (pi-ai openai-responses), so the aborted message carries it deterministically.

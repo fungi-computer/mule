@@ -1967,6 +1967,26 @@ Storage codec for plain model-failure data; exposed only by Mule's Effect door.
 
 ## Functions
 
+### answerOutputTokens()
+
+```ts
+function answerOutputTokens(messages): number;
+```
+
+The output of the last answer, with the parts the credit cut off before it.
+
+#### Parameters
+
+| Parameter  | Type                             |
+| ---------- | -------------------------------- |
+| `messages` | readonly [`Message`](#message)[] |
+
+#### Returns
+
+`number`
+
+---
+
 ### isContextOverflow()
 
 ```ts
@@ -2073,6 +2093,12 @@ Re-exports [ProviderRejection](index.md#providerrejection)
 ### SupplierCauseKind
 
 Re-exports [SupplierCauseKind](index.md#suppliercausekind)
+
+---
+
+### shortenedByCredit
+
+Re-exports [shortenedByCredit](index.md#shortenedbycredit)
 
 ---
 

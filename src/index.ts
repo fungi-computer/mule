@@ -7,7 +7,11 @@ export type {
   ProviderRejection,
   SupplierCauseKind,
 } from "./model-failure.js";
-export { supplierCause, supplierCauseSentence } from "./model-failure.js";
+export {
+  shortenedByCredit,
+  supplierCause,
+  supplierCauseSentence,
+} from "./model-failure.js";
 import type { Message, Tool, ToolCall } from "./types.js";
 export {
   isRetryableProviderRejection,

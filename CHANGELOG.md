@@ -1,5 +1,22 @@
 # @fungi.computer/mule
 
+## 0.5.0
+
+### Minor Changes
+
+- Changes since 0.4.15:
+
+  - fix(mule): write the model call limits as plain numbers
+  - fix(mule): keep the model call limits out of browser bundles
+  - fix(mule): keep a part's indentation after a line break
+  - fix(mule): let a cut answer go on from its last space
+  - fix(mule): count a cut answer with the array methods this target has
+  - fix(shiitake): end a cut answer at the model's longest answer
+  - fix(mule): end a cut answer in time and hand it over whole
+  - feat(hub): fit a model answer into the credit a Team has
+  - fix(agents): let skills, loops, connectors and long model calls run on
+    credit
+
 ## 0.4.15
 
 ### Patch Changes

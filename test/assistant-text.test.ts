@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   assistantTextBlocks,
+  lastAnswerText,
   modelLimitSentences,
   textMarks,
   textWriter,
@@ -82,3 +83,52 @@ it.each([undefined, "", "denied", "503 upstream: overloaded"])(
     expect(textWriter({ errorMessage })).toBeUndefined();
   },
 );
+
+const says = (text: string, stopReason = "stop") => ({
+  role: "assistant" as const,
+  content: [{ type: "text", text }],
+  stopReason,
+});
+const cut = (text: string) => ({
+  ...says(text, "length"),
+  modelFailure: {
+    provider: "@fungi",
+    cause: { code: "insufficient_credit" as const },
+  },
+});
+const asks = { role: "user" as const };
+
+it("gives a reader the whole answer when the credit cut it in parts", () => {
+  expect(
+    lastAnswerText([
+      asks,
+      cut('{"name":"Fun'),
+      says("lost", "error"),
+      cut('gi",'),
+      says(' "sites":3}'),
+    ]),
+  ).toBe('{"name":"Fungi", "sites":3}');
+  // The space is there already, whatever the model begins with.
+  for (const next of ["the light", " the light"])
+    expect(lastAnswerText([asks, cut("She saw "), says(next)])).toBe(
+      "She saw the light",
+    );
+  // After a line break the next part's indentation counts.
+  expect(
+    lastAnswerText([asks, cut("services:\n"), says("  web:\n    image: x")]),
+  ).toBe("services:\n  web:\n    image: x");
+  // Credit ran out: the parts, then why it stopped.
+  expect(
+    lastAnswerText([asks, cut("One."), says("Not enough credit", "error")]),
+  ).toBe("One.\n\nNot enough credit");
+});
+
+it("keeps to the last answer when nothing before it was cut", () => {
+  expect(lastAnswerText([asks, says("Old."), says("New.")])).toBe("New.");
+  // A model's own length limit, a new question and a tool result end the walk.
+  expect(lastAnswerText([asks, says("Old.", "length"), says("New.")])).toBe(
+    "New.",
+  );
+  expect(lastAnswerText([cut("Old."), asks, says("New.")])).toBe("New.");
+  expect(lastAnswerText([asks])).toBe("");
+});

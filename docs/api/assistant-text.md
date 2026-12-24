@@ -24,6 +24,25 @@ One assistant content block; only text blocks carry reader-visible text.
 
 ---
 
+### TranscriptMessage
+
+```ts
+type TranscriptMessage =
+  | Readonly<{
+      role: "assistant";
+      content: readonly AssistantPart[];
+      stopReason: string;
+      modelFailure?: ModelFailure;
+    }>
+  | Readonly<{
+      role: "user" | "toolResult" | "system";
+    }>;
+```
+
+What a reader needs of a stored message, from any transcript.
+
+---
+
 ### MarkedReply
 
 ```ts
@@ -99,6 +118,31 @@ progress text ahead of a tool call.
 #### Returns
 
 readonly `string`[]
+
+---
+
+### lastAnswerText()
+
+```ts
+function lastAnswerText(messages): string;
+```
+
+The text of the last answer in these messages, for a reader who gets one text
+and not the chat. The parts the credit cut off directly before it belong to it,
+joined exactly as the model went on, so code and JSON stay whole. A part that
+ends in a space has the whole space, so the next one adds none. A failed try in
+between is not part of it: the model never saw it. Only a run that failed at the
+end gets its own paragraph, because that text is no answer.
+
+#### Parameters
+
+| Parameter  | Type                                                 |
+| ---------- | ---------------------------------------------------- |
+| `messages` | readonly [`TranscriptMessage`](#transcriptmessage)[] |
+
+#### Returns
+
+`string`
 
 ---
 
