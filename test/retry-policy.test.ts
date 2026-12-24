@@ -191,7 +191,7 @@ describe("Mule's typed retry policy", () => {
       expect(outcome.message.content).toEqual([
         { type: "text", text: "recovered" },
       ]);
-    }, 20_000);
+    });
 
     it("exhausts the policy after the fourth error", async () => {
       const terminalError = "503 final failure";
@@ -218,7 +218,7 @@ describe("Mule's typed retry policy", () => {
         attempt: 3,
         finalError: terminalError,
       });
-    }, 20_000);
+    });
 
     it.each([
       [5000, 5500, 2000],

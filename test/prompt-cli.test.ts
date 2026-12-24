@@ -217,7 +217,7 @@ describe("Mule prompt CLI", () => {
     } finally {
       await server.close();
     }
-  }, 30_000);
+  });
 
   it("rejects invalid invocation and configuration with exit 2", async () => {
     await expect(runCli([], { CAMEL_API_KEY: "k" })).resolves.toMatchObject({
@@ -227,7 +227,7 @@ describe("Mule prompt CLI", () => {
       runCli(["one", "two"], { CAMEL_API_KEY: "k" }),
     ).resolves.toMatchObject({ status: 2 });
     await expect(runCli(["hello"], {})).resolves.toMatchObject({ status: 2 });
-  }, 30_000);
+  });
 
   it.each([
     {
@@ -293,7 +293,6 @@ describe("Mule prompt CLI", () => {
         await server.close();
       }
     },
-    30_000,
   );
 
   it("maps SIGINT to 130 after tearing down the provider stream", async () => {
@@ -314,5 +313,5 @@ describe("Mule prompt CLI", () => {
     } finally {
       await server.close();
     }
-  }, 30_000);
+  });
 });
