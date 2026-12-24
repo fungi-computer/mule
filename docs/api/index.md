@@ -989,7 +989,12 @@ type ProviderRejection =
       code: "usage-limit-reached";
       cause?: "quota";
       resetAt?: number;
-      limit?: "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet";
+      limit?:
+        | "five_hour"
+        | "seven_day"
+        | "seven_day_opus"
+        | "seven_day_sonnet"
+        | "workspace";
     }>
   | Readonly<{
       code: "rate-limit";

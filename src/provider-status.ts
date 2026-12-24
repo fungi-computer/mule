@@ -3,6 +3,9 @@ import type { ProviderRejection } from "./model-failure.js";
 import { DateTime, Option, Schema } from "effect";
 
 const usageLimitCode = "subscription_sharing_usage_limit_exceeded";
+// ChatGPT Business: the workspace admin's limit for this person.
+const workspaceLimitCode =
+  "subscription_sharing_workplace_individual_usage_limit_exceeded";
 // Provider-documented quota exhaustion: OpenAI's `insufficient_quota`
 // (https://platform.openai.com/docs/guides/error-codes) and the ChatGPT
 // Codex backend's `usage_limit_reached` (Pi's pinned Codex mapper reads it).
@@ -12,8 +15,8 @@ const quotaCodes: ReadonlySet<string> = new Set([
 ]);
 const providerError = Schema.Struct({
   error: Schema.Struct({
-    code: Schema.optional(Schema.String),
-    type: Schema.optional(Schema.String),
+    code: Schema.optional(Schema.NullOr(Schema.String)),
+    type: Schema.optional(Schema.NullOr(Schema.String)),
   }),
 });
 const decodeFailedEvent = Schema.decodeUnknownOption(
@@ -34,7 +37,7 @@ const decodeErrorEvent = Schema.decodeUnknownOption(
         Schema.isBetween({ minimum: 100, maximum: 599 }),
       ),
     ),
-    code: Schema.optional(Schema.String),
+    code: Schema.optional(Schema.NullOr(Schema.String)),
     error: Schema.optional(providerError.fields.error),
   }),
 );
@@ -130,10 +133,12 @@ function usageLimit(headers: Headers): ProviderRejection {
 
 /** A provider's documented usage or quota exhaustion code, or no limit. */
 function documentedLimit(
-  code: string | undefined,
+  code: string | null | undefined,
 ): ProviderRejection | undefined {
   if (code === usageLimitCode) return { code: "usage-limit-reached" };
-  if (code !== undefined && quotaCodes.has(code))
+  if (code === workspaceLimitCode)
+    return { code: "usage-limit-reached", limit: "workspace" };
+  if (code != null && quotaCodes.has(code))
     return { code: "usage-limit-reached", cause: "quota" };
   return undefined;
 }
@@ -192,7 +197,7 @@ async function providerErrorKind(
       return "model_retired";
     const decoded = decodeErrorReply(text);
     return Option.isSome(decoded)
-      ? (decoded.value.error.code ?? decoded.value.error.type)
+      ? (decoded.value.error.code ?? decoded.value.error.type ?? undefined)
       : undefined;
   } finally {
     if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
@@ -308,7 +313,10 @@ export function observeProviderStatus(
       const error = decodeErrorEvent(data);
       if (Option.isSome(error)) {
         const status = error.value.status;
-        const code = error.value.code ?? error.value.error?.code;
+        const code =
+          error.value.code ??
+          error.value.error?.code ??
+          error.value.error?.type;
         // Pi's Codex mapper throws this event as prose; the documented code
         // (top-level or nested, as Pi reads it) is the typed usage refusal.
         const limit = documentedLimit(code);

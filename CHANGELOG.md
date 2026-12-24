@@ -1,5 +1,18 @@
 # @fungi.computer/mule
 
+## 0.4.15
+
+### Patch Changes
+
+- Changes since 0.4.14:
+
+  - fix(agents): give up quickly on a broken picture
+  - fix(agents): keep pictures an Agent has not seen yet
+  - fix(agents): let an Agent look at as many images as it needs
+  - fix(models): list claude opus 5.6 and sonnet 5.6
+  - fix(truffle): say why Fungi refused a turn, and on which day a limit resets
+  - fix(mule): recognise a used-up ChatGPT subscription inside the answer
+
 ## 0.4.14
 
 ### Patch Changes

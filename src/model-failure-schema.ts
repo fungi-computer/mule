@@ -16,6 +16,7 @@ const providerRejection: Schema.Codec<ProviderRejection> = Schema.Union([
         "seven_day",
         "seven_day_opus",
         "seven_day_sonnet",
+        "workspace",
       ]),
     ),
   }),

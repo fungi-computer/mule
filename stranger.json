@@ -29,6 +29,8 @@
     "package/dist/provider-status.js",
     "package/dist/provider.d.ts",
     "package/dist/provider.js",
+    "package/dist/request-images.d.ts",
+    "package/dist/request-images.js",
     "package/dist/testing.d.ts",
     "package/dist/testing.js",
     "package/dist/types.d.ts",

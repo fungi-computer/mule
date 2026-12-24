@@ -6,7 +6,13 @@ export type ProviderRejection =
       cause?: "quota";
       /** Provider-declared epoch milliseconds, absent when unknown. */
       resetAt?: number;
-      limit?: "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet";
+      /** The window or owner of the limit; "workspace" is one a ChatGPT admin set. */
+      limit?:
+        | "five_hour"
+        | "seven_day"
+        | "seven_day_opus"
+        | "seven_day_sonnet"
+        | "workspace";
     }>
   | Readonly<{ code: "rate-limit"; retryAfterMs?: number }>
   | Readonly<{ code: "model_retired"; status?: number }>

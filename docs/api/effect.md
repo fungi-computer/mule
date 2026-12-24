@@ -1941,7 +1941,7 @@ const piCodingAgentRetryDefaults: RetryPolicy;
 ```
 
 Pi coding-agent's retry defaults (`settings-manager.js` `getRetrySettings()`,
-`@earendil-works/pi-ai` 1.10.0, the version pinned in the lockfile). Pi-ai's own
+`@earendil-works/pi-ai` 1.11.0, the version pinned in the lockfile). Pi-ai's own
 `RetryPolicy` has no default — an undefined policy means no retry — so a host
 that wants Pi coding-agent's numbers passes this explicitly.
 

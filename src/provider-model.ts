@@ -7,6 +7,7 @@ export const providerDisplayNames: ReadonlyMap<ProviderId, string> = new Map([
   ["openai-codex", "OpenAI"],
   ["anthropic", "Anthropic"],
   ["cloudflare-workers-ai", "Cloudflare Workers AI"],
+  ["fungi", "Fungi"],
 ]);
 
 const sampling = Schema.Record(Schema.String, Schema.Json);

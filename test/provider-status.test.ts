@@ -14,6 +14,7 @@ import {
 } from "../src/provider-status.js";
 import { fauxModel } from "../src/testing.js";
 import { streamPi } from "../src/provider.js";
+import type { ProviderRejection } from "../src/model-failure.js";
 import type { SimpleStreamOptions } from "../src/types.js";
 
 async function openAIRequest(
@@ -109,9 +110,9 @@ const chatGptLimitText =
 type ErrorEvent = Readonly<{
   type: string;
   status?: number;
-  code?: string;
+  code?: string | null;
   message?: string;
-  error?: Readonly<{ type?: string; code: string; message: string }>;
+  error?: Readonly<{ type?: string; code: string | null; message: string }>;
   response?: Readonly<{
     id: string;
     status: string;
@@ -325,7 +326,7 @@ it("does not classify a host event observer's failure as a truncated stream", as
   expect(provider.rejection(message)).toBeUndefined();
 });
 
-it("does not retry an explicit API error that OpenAI's SDK throws before Pi's event hook", async () => {
+it("does not retry an explicit API error that OpenAI's SDK throws, and still shows it to the observer", async () => {
   const events = [
     {
       type: "response.created",
@@ -355,7 +356,7 @@ it("does not retry an explicit API error that OpenAI's SDK throws before Pi's ev
     { onProviderStreamEvent },
   );
   expect(message.stopReason).toBe("error");
-  expect(onProviderStreamEvent).toHaveBeenCalledTimes(1);
+  expect(onProviderStreamEvent).toHaveBeenCalledTimes(2);
   expect(provider.rejection(message)).toBeUndefined();
 });
 
@@ -738,6 +739,80 @@ it("retains a documented OpenAI parsed subscription usage refusal after an HTTP 
   );
   expect(provider.rejection()).toEqual({ code: "usage-limit-reached" });
 });
+
+// The real service names the event on its own SSE line. The OpenAI SDK throws
+// such an event instead of yielding it, on the route "Sign in with ChatGPT" uses.
+it.each([
+  [
+    "top-level code",
+    {
+      type: "error",
+      code: "subscription_sharing_usage_limit_exceeded",
+      message: chatGptLimitText,
+    },
+    { code: "usage-limit-reached" },
+  ],
+  [
+    "nested code",
+    {
+      type: "error",
+      error: {
+        type: "usage_limit",
+        code: "subscription_sharing_usage_limit_exceeded",
+        message: chatGptLimitText,
+      },
+    },
+    { code: "usage-limit-reached" },
+  ],
+  [
+    "a ChatGPT workspace limit",
+    {
+      type: "error",
+      code: "subscription_sharing_workplace_individual_usage_limit_exceeded",
+      message: chatGptLimitText,
+    },
+    { code: "usage-limit-reached", limit: "workspace" },
+  ],
+  [
+    "null code with a documented type",
+    {
+      type: "error",
+      error: {
+        type: "insufficient_quota",
+        code: null,
+        message: chatGptLimitText,
+      },
+    },
+    { code: "usage-limit-reached", cause: "quota" },
+  ],
+  [
+    "a server error",
+    { type: "error", code: "server_error", message: "ignored" },
+    { code: "provider_unavailable" },
+  ],
+] satisfies [string, ErrorEvent, ProviderRejection][])(
+  "classifies a named SSE error event on the OpenAI Responses route (%s)",
+  async (_name, event, expected) => {
+    const { provider, message } = await openAIRequest(() =>
+      Promise.resolve(
+        new Response(
+          [
+            { type: "response.created", response: { id: "response_limit" } },
+            event,
+          ]
+            .map(
+              (item) =>
+                `event: ${item.type}\ndata: ${JSON.stringify(item)}\n\n`,
+            )
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      ),
+    );
+    expect(message.stopReason).toBe("error");
+    expect(provider.rejection(message)).toEqual(expected);
+  },
+);
 
 it("retains typed HTTP evidence without replacing the request transport or consuming its response", async () => {
   const response = new Response("provider text is not classification", {
