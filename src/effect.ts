@@ -1,4 +1,8 @@
 export { decodeProviderData } from "./provider-data.js";
+/** Why a turn fails when restarts alone used up its model retries. */
+export const retriesSpentByRestarts =
+  "Model retry budget exhausted after restart";
+
 export { streamPi as streamModel } from "./provider.js";
 import { nanoid } from "@fungi.computer/cairn";
 export {
@@ -79,7 +83,9 @@ import {
   type BackgroundCall,
   type BackgroundCalls,
 } from "./background-calls.js";
+import { leaveHeldPictures } from "./request-images.js";
 export { lateToolResultMessage } from "./background-calls.js";
+export { leaveImages } from "./request-images.js";
 import { endCutAnswer } from "./cut-answer.js";
 export { answerOutputTokens } from "./cut-answer.js";
 import {
@@ -1346,11 +1352,9 @@ function streamTurnWithRetry(
           retries > maxRetries ||
           (resume.phase === "dispatched" && retries >= maxRetries)
         ) {
-          yield* finish(false, "Model retry budget exhausted after restart");
+          yield* finish(false, retriesSpentByRestarts);
           return resume.message === undefined
-            ? yield* Effect.fail(
-                failure("model", "Model retry budget exhausted after restart"),
-              )
+            ? yield* Effect.fail(failure("model", retriesSpentByRestarts))
             : { message: resume.message };
         }
         if (resume.phase === "waiting") yield* waitForRetry(resume.dueAt);
@@ -2041,6 +2045,8 @@ function runLoop(
       );
       retryResume = undefined;
       finalMessage = completed.message;
+      if (input.boundHeldPictures === true)
+        leaveHeldPictures(context, newMessages);
       const status = statusFor(completed.message);
       if (status !== "completed") {
         pending = [...(yield* afterFailure(completed.message))];

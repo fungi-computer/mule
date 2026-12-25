@@ -199,6 +199,86 @@ function imagesLeaving(
 }
 
 /**
+ * A message's content with its images left as the line a request uses, for a
+ * host that cannot load them all. What a request carries is still decided by
+ * the trim of the request, from whatever the host did load.
+ */
+export function leaveImages(
+  role: "user" | "toolResult",
+  content: readonly (TextContent | ImageContent)[],
+): (TextContent | ImageContent)[] {
+  const first = content.findIndex((part) => part.type === "image");
+  const line = role === "user" ? attachedImageLeft : toolImageLeft;
+  return content.flatMap((part, index): (TextContent | ImageContent)[] => {
+    if (part.type !== "image") return [part];
+    return index === first ? [{ type: "text", text: line }] : [];
+  });
+}
+
+/**
+ * The base64 characters of pictures a run keeps once they pass it, for a host
+ * that bounds them, and the step they leave in. At least 6,000,000 stay, the
+ * room of a request through Fungi.
+ */
+const heldPictureCharacters = 10_000_000;
+const heldPictureStep = 4_000_000;
+
+const pictureCharacters = (message: Message): number =>
+  carriesImages(message)
+    ? parts(message).reduce(
+        (sum, part) => sum + (part.type === "image" ? part.data.length : 0),
+        0,
+      )
+    : 0;
+
+/**
+ * Let go of a run's oldest pictures once it holds too many, with the line a
+ * request uses in their place, in the run's context and in its new messages.
+ * Messages keep their places. What the model has not answered stays whole.
+ */
+export function leaveHeldPictures(
+  context: Message[],
+  newMessages: Message[],
+): void {
+  // A shortened context no longer holds the run's earlier messages.
+  const current = new Set(context);
+  const all = [
+    ...newMessages.filter((message) => !current.has(message)),
+    ...context,
+  ];
+  const total = all.reduce(
+    (sum, message) => sum + pictureCharacters(message),
+    0,
+  );
+  if (total <= heldPictureCharacters) return;
+  let excess =
+    Math.ceil((total - heldPictureCharacters) / heldPictureStep) *
+    heldPictureStep;
+  const unanswered = new Set<Message>();
+  for (let index = context.length - 1; index >= 0; index -= 1) {
+    const message = context[index];
+    if (message === undefined || message.role === "assistant") break;
+    unanswered.add(message);
+  }
+  const left = new Map<Message, Message>();
+  for (const message of all) {
+    if (excess <= 0) break;
+    if (unanswered.has(message) || !carriesImages(message)) continue;
+    const characters = pictureCharacters(message);
+    if (characters === 0) continue;
+    excess -= characters;
+    left.set(message, {
+      ...message,
+      content: leaveImages(message.role, parts(message)),
+    });
+  }
+  for (const messages of [context, newMessages])
+    messages.forEach((message, index) => {
+      messages[index] = left.get(message) ?? message;
+    });
+}
+
+/**
  * Leave the oldest images out of a request that carries more than a provider
  * takes, with a line of text in their place. The stored chat keeps them all.
  */

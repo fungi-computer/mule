@@ -1,5 +1,25 @@
 # @fungi.computer/mule
 
+## 0.7.0
+
+### Minor Changes
+
+- Changes since 0.6.0:
+
+  - fix(hub): plain words for failures and styled pages where a person lands
+  - fix(shiitake): say a run kept restarting when restarts used up its model
+    retries
+  - fix(agents): let go of a long run's older pictures in an isolate
+  - fix(agents): bound the picture bytes a session read loads
+  - fix(mule): name the Model keys page when a provider rejects a key
+  - fix(settings): name settings pages as the sidebar does
+  - feat(spore): show what is left of a subscription in /usage
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/cairn@0.1.3
+
 ## 0.6.0
 
 ### Minor Changes

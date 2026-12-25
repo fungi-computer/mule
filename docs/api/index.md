@@ -803,6 +803,16 @@ Trusted per-attempt safety limits may only tighten Mule's defaults.
 readonly optional toolExecution?: "parallel" | "sequential";
 ```
 
+##### boundHeldPictures?
+
+```ts
+readonly optional boundHeldPictures?: boolean;
+```
+
+For a host with bounded memory: once the run holds more than 10,000,000 base64
+characters of pictures, its oldest answered ones leave memory and a line says so
+to the model. Absent keeps every picture until the run ends.
+
 ##### retry?
 
 ```ts

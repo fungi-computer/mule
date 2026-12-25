@@ -1999,6 +1999,17 @@ Provider telemetry span with events, attributes and completion status.
 
 ## Variables
 
+### retriesSpentByRestarts
+
+```ts
+const retriesSpentByRestarts: "Model retry budget exhausted after restart" =
+  "Model retry budget exhausted after restart";
+```
+
+Why a turn fails when restarts alone used up its model retries.
+
+---
+
 ### piCodingAgentRetryDefaults
 
 ```ts
@@ -2130,6 +2141,29 @@ Run Pi's model/tool loop inside Effect without changing Pi's values.
 
 `Effect`\<[`MuleRunOutcome`](index.md#mulerunoutcome),
 [`MuleError`](index.md#muleerror)\>
+
+---
+
+### leaveImages()
+
+```ts
+function leaveImages(role, content): (TextContent | ImageContent)[];
+```
+
+A message's content with its images left as the line a request uses, for a host
+that cannot load them all. What a request carries is still decided by the trim
+of the request, from whatever the host did load.
+
+#### Parameters
+
+| Parameter | Type                                                                          |
+| --------- | ----------------------------------------------------------------------------- |
+| `role`    | `"user"` \| `"toolResult"`                                                    |
+| `content` | readonly ([`TextContent`](#textcontent) \| [`ImageContent`](#imagecontent))[] |
+
+#### Returns
+
+([`TextContent`](#textcontent) \| [`ImageContent`](#imagecontent))[]
 
 ## References
 

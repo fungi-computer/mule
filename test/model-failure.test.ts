@@ -118,7 +118,7 @@ it.each([401, 403])(
   "does not assume who owns a rejected key on HTTP %s",
   (status) => {
     expect(supplierCauseSentence({ kind: "auth", status })).toBe(
-      `The model provider rejected the configured key (${String(status)}). If you added an API key, check it in Settings → Vault.`,
+      `The model provider rejected the key for this model (${String(status)}). If you added an API key, check it in Settings → Model keys.`,
     );
   },
 );

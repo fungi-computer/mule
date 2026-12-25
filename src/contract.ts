@@ -259,6 +259,12 @@ export type MuleRunSettings = {
     | undefined;
   readonly toolExecution?: "parallel" | "sequential" | undefined;
   /**
+   * For a host with bounded memory: once the run holds more than 10,000,000
+   * base64 characters of pictures, its oldest answered ones leave memory and a
+   * line says so to the model. Absent keeps every picture until the run ends.
+   */
+  readonly boundHeldPictures?: boolean | undefined;
+  /**
    * Bounded retry around each assistant call, using Pi's exponential delay.
    * Undefined means no retry, matching pi-ai's own default. Hosts that want
    * Pi coding-agent's numbers pass `piCodingAgentRetryDefaults`.

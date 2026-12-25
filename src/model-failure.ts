@@ -137,7 +137,7 @@ export function supplierCause(cause: ModelFailure["cause"]): SupplierCause {
 
 const supplierSentences = {
   model_retired: "This model was retired by its provider. Pick another model",
-  auth: "The model provider rejected the configured key",
+  auth: "The model provider rejected the key for this model",
   payment: "The model provider says its account needs payment",
   rate_limited: "The model provider is rate limiting us",
   upstream_error: "The model provider had an internal error",
@@ -153,7 +153,7 @@ export function supplierCauseSentence(cause: SupplierCause): string {
     return `${supplierSentences.model_retired}.`;
   const sentence = `${supplierSentences[cause.kind]}${cause.status === undefined ? "" : ` (${String(cause.status)})`}.`;
   return cause.kind === "auth"
-    ? `${sentence} If you added an API key, check it in Settings → Vault.`
+    ? `${sentence} If you added an API key, check it in Settings → Model keys.`
     : sentence;
 }
 
