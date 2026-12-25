@@ -8,6 +8,7 @@
     "src/effect.ts",
     "src/testing.ts"
   ],
+  "intentionallyNotExported": ["BackgroundCalls"],
   "tsconfig": "tsconfig.json",
   "requiredToBeDocumented": [
     "Enum",

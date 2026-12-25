@@ -295,6 +295,7 @@ type MuleEvent =
         }
       >;
       data?: JsonValue;
+      continues?: true;
     }
   | {
       type: "tool_execution_start";
@@ -319,6 +320,16 @@ type MuleEvent =
       toolCall: MuleIdentity;
       call: ToolCall;
       result: MuleToolResult;
+      continues?: true;
+    }
+  | {
+      type: "tool_late_result";
+      run: MuleIdentity;
+      turn: MuleIdentity;
+      toolCall: MuleIdentity;
+      call: ToolCall;
+      result: MuleToolResult;
+      timestamp: number;
     }
   | {
       type: "turn_end";
@@ -332,6 +343,7 @@ type MuleEvent =
       run: MuleIdentity;
       terminal: MuleIdentity;
       outcome: "completed" | "cancelled" | "failed";
+      continues?: true;
     };
 ```
 
@@ -439,18 +451,20 @@ Lifecycle emitted around Pi values. Pi messages and events are not rewritten.
      type: "retry_attempt_started";
   }>;
   data?: JsonValue;
+  continues?: true;
 }
 ```
 
-| Name      | Type                                                                                                            | Description                                                                  |
-| --------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `type`    | `"message_end"`                                                                                                 | -                                                                            |
-| `run`     | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
-| `turn`    | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
-| `message` | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
-| `value`   | [`Message`](effect.md#message)                                                                                  | -                                                                            |
-| `retry?`  | `Exclude`\<[`MuleRetryObservation`](effect.md#muleretryobservation), \{ `type`: `"retry_attempt_started"`; \}\> | Commit the assistant and its retry decision together before observing retry. |
-| `data?`   | [`JsonValue`](effect.md#jsonvalue)                                                                              | Application payload independent of the completed model message.              |
+| Name         | Type                                                                                                            | Description                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `type`       | `"message_end"`                                                                                                 | -                                                                            |
+| `run`        | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
+| `turn`       | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
+| `message`    | [`MuleIdentity`](#muleidentity)                                                                                 | -                                                                            |
+| `value`      | [`Message`](effect.md#message)                                                                                  | -                                                                            |
+| `retry?`     | `Exclude`\<[`MuleRetryObservation`](effect.md#muleretryobservation), \{ `type`: `"retry_attempt_started"`; \}\> | Commit the assistant and its retry decision together before observing retry. |
+| `data?`      | [`JsonValue`](effect.md#jsonvalue)                                                                              | Application payload independent of the completed model message.              |
+| `continues?` | `true`                                                                                                          | A tool result that only says the call goes on in the background.             |
 
 ---
 
@@ -494,8 +508,45 @@ Lifecycle emitted around Pi values. Pi messages and events are not rewritten.
   toolCall: MuleIdentity;
   call: ToolCall;
   result: MuleToolResult;
+  continues?: true;
 }
 ```
+
+| Name         | Type                                | Description                                                                       |
+| ------------ | ----------------------------------- | --------------------------------------------------------------------------------- |
+| `type`       | `"tool_execution_end"`              | -                                                                                 |
+| `run`        | [`MuleIdentity`](#muleidentity)     | -                                                                                 |
+| `turn`       | [`MuleIdentity`](#muleidentity)     | -                                                                                 |
+| `toolCall`   | [`MuleIdentity`](#muleidentity)     | -                                                                                 |
+| `call`       | [`ToolCall`](effect.md#toolcall)    | -                                                                                 |
+| `result`     | [`MuleToolResult`](#muletoolresult) | -                                                                                 |
+| `continues?` | `true`                              | The call itself goes on; `result` only says so, and a `tool_late_result` follows. |
+
+---
+
+##### Type Literal
+
+```ts
+{
+  type: "tool_late_result";
+  run: MuleIdentity;
+  turn: MuleIdentity;
+  toolCall: MuleIdentity;
+  call: ToolCall;
+  result: MuleToolResult;
+  timestamp: number;
+}
+```
+
+| Name        | Type                                | Description                                                             |
+| ----------- | ----------------------------------- | ----------------------------------------------------------------------- |
+| `type`      | `"tool_late_result"`                | What a call that went on in the background came to, once per such call. |
+| `run`       | [`MuleIdentity`](#muleidentity)     | -                                                                       |
+| `turn`      | [`MuleIdentity`](#muleidentity)     | -                                                                       |
+| `toolCall`  | [`MuleIdentity`](#muleidentity)     | -                                                                       |
+| `call`      | [`ToolCall`](effect.md#toolcall)    | -                                                                       |
+| `result`    | [`MuleToolResult`](#muletoolresult) | -                                                                       |
+| `timestamp` | `number`                            | -                                                                       |
 
 ---
 
@@ -521,15 +572,17 @@ Lifecycle emitted around Pi values. Pi messages and events are not rewritten.
   run: MuleIdentity;
   terminal: MuleIdentity;
   outcome: "completed" | "cancelled" | "failed";
+  continues?: true;
 }
 ```
 
-| Name       | Type                                         | Description                                                                                                                                                                                       |
-| ---------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`     | `"run_end"`                                  | The run's one terminal. A run interrupted after `run_start` ends `cancelled`; a run that fails with a non-listener `MuleError` ends `failed`. A listener failure ends the run without this event. |
-| `run`      | [`MuleIdentity`](#muleidentity)              | -                                                                                                                                                                                                 |
-| `terminal` | [`MuleIdentity`](#muleidentity)              | -                                                                                                                                                                                                 |
-| `outcome`  | `"completed"` \| `"cancelled"` \| `"failed"` | -                                                                                                                                                                                                 |
+| Name         | Type                                         | Description                                                                                                                                                                                       |
+| ------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`       | `"run_end"`                                  | The run's one terminal. A run interrupted after `run_start` ends `cancelled`; a run that fails with a non-listener `MuleError` ends `failed`. A listener failure ends the run without this event. |
+| `run`        | [`MuleIdentity`](#muleidentity)              | -                                                                                                                                                                                                 |
+| `terminal`   | [`MuleIdentity`](#muleidentity)              | -                                                                                                                                                                                                 |
+| `outcome`    | `"completed"` \| `"cancelled"` \| `"failed"` | -                                                                                                                                                                                                 |
+| `continues?` | `true`                                       | Background calls go on into the host's next run.                                                                                                                                                  |
 
 ---
 
@@ -550,6 +603,7 @@ type MuleToolCheckpoint =
       call: ToolCall;
       state: "completed";
       result: MuleToolResult;
+      continues?: true;
       message?: ToolResultMessage;
     };
 ```
@@ -588,16 +642,48 @@ Durable evidence for a call in an interrupted assistant turn.
   call: ToolCall;
   state: "completed";
   result: MuleToolResult;
+  continues?: true;
   message?: ToolResultMessage;
 }
 ```
 
-| Name       | Type                                               | Description                                            |
-| ---------- | -------------------------------------------------- | ------------------------------------------------------ |
-| `call`     | [`ToolCall`](effect.md#toolcall)                   | -                                                      |
-| `state`    | `"completed"`                                      | -                                                      |
-| `result`   | [`MuleToolResult`](#muletoolresult)                | -                                                      |
-| `message?` | [`ToolResultMessage`](effect.md#toolresultmessage) | Present when the transcript message was committed too. |
+| Name         | Type                                               | Description                                            |
+| ------------ | -------------------------------------------------- | ------------------------------------------------------ |
+| `call`       | [`ToolCall`](effect.md#toolcall)                   | -                                                      |
+| `state`      | `"completed"`                                      | -                                                      |
+| `result`     | [`MuleToolResult`](#muletoolresult)                | -                                                      |
+| `continues?` | `true`                                             | -                                                      |
+| `message?`   | [`ToolResultMessage`](effect.md#toolresultmessage) | Present when the transcript message was committed too. |
+
+---
+
+### MuleInterruptedCall
+
+```ts
+type MuleInterruptedCall = object;
+```
+
+A call that went on in the background when the process that ran it ended.
+
+#### Properties
+
+##### call
+
+```ts
+readonly call: ToolCall;
+```
+
+##### toolCall
+
+```ts
+readonly toolCall: MuleIdentity;
+```
+
+##### turn
+
+```ts
+readonly turn: MuleIdentity;
+```
 
 ---
 
@@ -674,6 +760,15 @@ readonly optional resume?: MuleResume;
 
 Continue a durable, completed assistant turn before requesting another response.
 
+##### interruptedCalls?
+
+```ts
+readonly optional interruptedCalls?: readonly MuleInterruptedCall[];
+```
+
+Calls a lost process left in the background; the run first says what became of
+them.
+
 ##### streamOptions?
 
 ```ts
@@ -748,6 +843,25 @@ readonly optional retryAfterLimit?: boolean;
 Whether a request one of Mule's own limits cut off may be sent again. The
 provider may already have charged for it, so only a host that accepts paying
 twice says true; absent means no.
+
+##### notAsked?
+
+```ts
+readonly optional notAsked?: (message) => boolean;
+```
+
+Whether the host refused this request before it asked the model, such as for
+credit. A retry of it counts as a retry, not as a failed model.
+
+###### Parameters
+
+| Parameter | Type                                             |
+| --------- | ------------------------------------------------ |
+| `message` | [`AssistantMessage`](effect.md#assistantmessage) |
+
+###### Returns
+
+`boolean`
 
 ##### retryAfterMs?
 

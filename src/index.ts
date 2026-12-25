@@ -47,6 +47,7 @@ export type {
   MuleEvent,
   MuleIdentity,
   MuleIdentityKind,
+  MuleInterruptedCall,
   MuleRunOutcome,
   MuleRunSettings,
   MuleStreamFunction,

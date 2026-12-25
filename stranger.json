@@ -5,6 +5,8 @@
     "package/THIRD_PARTY_NOTICES",
     "package/dist/assistant-text.d.ts",
     "package/dist/assistant-text.js",
+    "package/dist/background-calls.d.ts",
+    "package/dist/background-calls.js",
     "package/dist/contract.d.ts",
     "package/dist/contract.js",
     "package/dist/cut-answer.d.ts",

@@ -128,6 +128,8 @@ export type MuleEvent =
         | undefined;
       /** Application payload independent of the completed model message. */
       readonly data?: JsonValue | undefined;
+      /** A tool result that only says the call goes on in the background. */
+      readonly continues?: true | undefined;
     }
   | {
       readonly type: "tool_execution_start";
@@ -152,6 +154,18 @@ export type MuleEvent =
       readonly toolCall: MuleIdentity;
       readonly call: ToolCall;
       readonly result: MuleToolResult;
+      /** The call itself goes on; `result` only says so, and a `tool_late_result` follows. */
+      readonly continues?: true | undefined;
+    }
+  | {
+      /** What a call that went on in the background came to, once per such call. */
+      readonly type: "tool_late_result";
+      readonly run: MuleIdentity;
+      readonly turn: MuleIdentity;
+      readonly toolCall: MuleIdentity;
+      readonly call: ToolCall;
+      readonly result: MuleToolResult;
+      readonly timestamp: number;
     }
   | {
       readonly type: "turn_end";
@@ -170,6 +184,8 @@ export type MuleEvent =
       readonly run: MuleIdentity;
       readonly terminal: MuleIdentity;
       readonly outcome: "completed" | "cancelled" | "failed";
+      /** Background calls go on into the host's next run. */
+      readonly continues?: true;
     };
 
 /** Durable evidence for a call in an interrupted assistant turn. */
@@ -184,9 +200,17 @@ export type MuleToolCheckpoint =
       readonly call: ToolCall;
       readonly state: "completed";
       readonly result: MuleToolResult;
+      readonly continues?: true | undefined;
       /** Present when the transcript message was committed too. */
       readonly message?: ToolResultMessage | undefined;
     };
+
+/** A call that went on in the background when the process that ran it ended. */
+export type MuleInterruptedCall = {
+  readonly call: ToolCall;
+  readonly toolCall: MuleIdentity;
+  readonly turn: MuleIdentity;
+};
 
 /** Transcript-owned continuation at a completed assistant or model retry boundary. */
 export type MuleResume =
@@ -217,6 +241,8 @@ export type MuleRunSettings = {
   readonly messages: readonly Message[];
   /** Continue a durable, completed assistant turn before requesting another response. */
   readonly resume?: MuleResume | undefined;
+  /** Calls a lost process left in the background; the run first says what became of them. */
+  readonly interruptedCalls?: readonly MuleInterruptedCall[] | undefined;
   /** Pi stream options. Cancellation is the run's interruption, never a signal here. */
   /** Provider-native retries are disabled; the typed host policy owns retry. */
   readonly streamOptions?:
@@ -251,6 +277,11 @@ export type MuleRunSettings = {
    * paying twice says true; absent means no.
    */
   readonly retryAfterLimit?: boolean | undefined;
+  /**
+   * Whether the host refused this request before it asked the model, such as
+   * for credit. A retry of it counts as a retry, not as a failed model.
+   */
+  readonly notAsked?: ((message: AssistantMessage) => boolean) | undefined;
   /** Provider's bounded Retry-After evidence for the last assistant error. */
   readonly retryAfterMs?:
     ((message: AssistantMessage) => number | undefined) | undefined;

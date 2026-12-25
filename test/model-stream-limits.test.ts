@@ -534,3 +534,39 @@ it("waits through minutes of honest silence by default", async () => {
   );
   expect(outcome.status).toBe("completed");
 });
+
+it("does not count a request the model never got as a failure of the model", async () => {
+  const refused = fauxAssistantMessage("", {
+    stopReason: "error",
+    errorMessage: "credit is held",
+  });
+  const { settings } = fauxRun([]);
+  let calls = 0;
+  const failed = await Effect.runPromise(
+    run({
+      ...settings,
+      stream: () => {
+        const events = createAssistantMessageEventStream();
+        calls += 1;
+        // Refused once; every later request stays silent until its limit.
+        if (calls === 1)
+          events.push({ type: "error", reason: "error", error: refused });
+        return events;
+      },
+      retryable: (message) => message === refused,
+      notAsked: (message) => message === refused,
+      retryAfterLimit: true,
+      retry: {
+        enabled: true,
+        maxRetries: 2,
+        baseDelayMs: 1,
+        maxAgentDelayMs: 1,
+      },
+      modelStreamLimits: { firstEventMs: 20 },
+    }),
+  );
+  expect(calls).toBe(3);
+  expect(failed.message.errorMessage).toMatch(
+    /^The model failed 2 times on this conversation: /u,
+  );
+});

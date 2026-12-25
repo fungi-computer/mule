@@ -1,5 +1,20 @@
 # @fungi.computer/mule
 
+## 0.6.0
+
+### Minor Changes
+
+- Changes since 0.5.0:
+
+  - fix(mule): name every type that Send now shows to its callers
+  - fix(tui): keep the command list still while a person types
+  - fix(mule): do not count a refused credit wait as a failure of the model
+  - fix(shiitake): keep a wait for credit apart from a failed model attempt
+  - fix(agents): never wait for a command while a message is in hand
+  - fix(agents): answer a person while a command outlasts a failed answer
+  - feat(agents): send a waiting message now
+  - feat(agents): let a running call go on while a message is read
+
 ## 0.5.0
 
 ### Minor Changes

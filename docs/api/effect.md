@@ -222,19 +222,84 @@ fiber; the run then ends with a `cancelled` `run_end`.
 
 #### Type Declaration
 
-| Name                        | Type                                                                                                                     | Description                                                                                                                                                                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `onUndrained?`              | `Effect.Effect`\<`void`\>                                                                                                | Notify the owner when provider cleanup was detached or failed; abort alone is not drain evidence.                                                                                                                                                                                    |
-| `prepareSystemPrompt()?`    | () => `Effect.Effect`\<`string`, [`MuleError`](index.md#muleerror)\>                                                     | Rebuild the model system prompt immediately before each provider request.                                                                                                                                                                                                            |
-| `tools?`                    | readonly [`MuleTool`](#muletool)[]                                                                                       | -                                                                                                                                                                                                                                                                                    |
-| `redactToolResult()?`       | (`result`, `phase`) => `Effect.Effect`\<[`MuleToolResult`](index.md#muletoolresult), [`MuleError`](index.md#muleerror)\> | Host redaction of one tool result before any listener, transcript or the model sees it: `"update"` for live progress, `"result"` for the terminal result. A failure withholds that output; a terminal failure then ends the run with a `redaction` error once its batch is recorded. |
-| `recoverInterruptedTool()?` | (`call`) => `Effect.Effect`\<`string` \| `undefined`, [`MuleError`](index.md#muleerror)\>                                | After a restart, say what became of a tool call that had started and is not safe to replay. Return plain words for the error result, or `undefined` to keep Mule's default. Called only for that case; a failure keeps the default.                                                  |
-| `resolveApiKey()?`          | (`provider`) => `Effect.Effect`\<`string` \| `undefined`, [`MuleError`](index.md#muleerror)\>                            | Resolve a fresh provider credential immediately before each Pi call.                                                                                                                                                                                                                 |
-| `getSteeringMessages()?`    | () => `Effect.Effect`\<readonly [`Message`](#message)[], [`MuleError`](index.md#muleerror)\>                             | Pull messages that should steer the active run at Pi's safe point.                                                                                                                                                                                                                   |
-| `getFollowUpMessages()?`    | () => `Effect.Effect`\<readonly [`Message`](#message)[], [`MuleError`](index.md#muleerror)\>                             | Pull messages queued until the run would otherwise finish.                                                                                                                                                                                                                           |
-| `prepareNextTurn()?`        | (`turn`) => `Effect.Effect`\<readonly [`Message`](#message)[] \| `undefined`, [`MuleError`](index.md#muleerror)\>        | Pi's between-turn point: after a turn's tool results and before the next assistant request of the same run. Return a replacement context, such as one rebuilt after compaction, or `undefined` to keep the current one.                                                              |
-| `shouldStopAfterTurn()?`    | (`turn`) => `Effect.Effect`\<`boolean`, [`MuleError`](index.md#muleerror)\>                                              | Request a graceful stop after the current Pi turn has fully settled.                                                                                                                                                                                                                 |
-| `onRetry()?`                | (`event`) => `Effect.Effect`\<`void`, [`MuleError`](index.md#muleerror)\>                                                | Effect-native observation sink for Pi's retry policy (`retry`), one call per scheduled or finished retry.                                                                                                                                                                            |
+| Name                        | Type                                                                                                                     | Description                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onUndrained?`              | `Effect.Effect`\<`void`\>                                                                                                | Notify the owner when provider cleanup was detached or failed; abort alone is not drain evidence.                                                                                                                                                                                                                                                     |
+| `prepareSystemPrompt()?`    | () => `Effect.Effect`\<`string`, [`MuleError`](index.md#muleerror)\>                                                     | Rebuild the model system prompt immediately before each provider request.                                                                                                                                                                                                                                                                             |
+| `tools?`                    | readonly [`MuleTool`](#muletool)[]                                                                                       | -                                                                                                                                                                                                                                                                                                                                                     |
+| `redactToolResult()?`       | (`result`, `phase`) => `Effect.Effect`\<[`MuleToolResult`](index.md#muletoolresult), [`MuleError`](index.md#muleerror)\> | Host redaction of one tool result before any listener, transcript or the model sees it: `"update"` for live progress, `"result"` for the terminal result. A failure withholds that output; a terminal failure then ends the run with a `redaction` error once its batch is recorded.                                                                  |
+| `recoverInterruptedTool()?` | (`call`) => `Effect.Effect`\<`string` \| `undefined`, [`MuleError`](index.md#muleerror)\>                                | After a restart, say what became of a tool call that had started and is not safe to replay. Return plain words for the error result, or `undefined` to keep Mule's default. Called only for that case; a failure keeps the default.                                                                                                                   |
+| `resolveApiKey()?`          | (`provider`) => `Effect.Effect`\<`string` \| `undefined`, [`MuleError`](index.md#muleerror)\>                            | Resolve a fresh provider credential immediately before each Pi call.                                                                                                                                                                                                                                                                                  |
+| `getSteeringMessages()?`    | () => `Effect.Effect`\<readonly [`Message`](#message)[], [`MuleError`](index.md#muleerror)\>                             | Pull messages that should steer the active run at Pi's safe point.                                                                                                                                                                                                                                                                                    |
+| `awaitSteering()?`          | (`which`) => `Effect.Effect`\<`void`, [`MuleError`](index.md#muleerror)\>                                                | Complete once a waiting steering message is there to pull: one the person sent `"now"`, or `"any"`. A message sent now does not wait for the running step: an answer being written is cut and keeps its text, and a running tool call goes on in the background with its result to follow. Without this port every message waits for the step to end. |
+| `background?`               | [`MuleBackgroundCalls`](#mulebackgroundcalls)                                                                            | The background calls of a host that may run again. They end with the scope of `makeMuleBackgroundCalls`, not with one run: a run whose last answer `runsAgain` accepts returns at once and leaves them to the next run, which hands their results to the model. By default they end with the run.                                                     |
+| `runsAgain()?`              | (`ended`) => `boolean`                                                                                                   | Whether the host runs again after this last answer, as after an overflow.                                                                                                                                                                                                                                                                             |
+| `getFollowUpMessages()?`    | () => `Effect.Effect`\<readonly [`Message`](#message)[], [`MuleError`](index.md#muleerror)\>                             | Pull messages queued until the run would otherwise finish.                                                                                                                                                                                                                                                                                            |
+| `prepareNextTurn()?`        | (`turn`) => `Effect.Effect`\<readonly [`Message`](#message)[] \| `undefined`, [`MuleError`](index.md#muleerror)\>        | Pi's between-turn point: after a turn's tool results and before the next assistant request of the same run. Return a replacement context, such as one rebuilt after compaction, or `undefined` to keep the current one.                                                                                                                               |
+| `shouldStopAfterTurn()?`    | (`turn`) => `Effect.Effect`\<`boolean`, [`MuleError`](index.md#muleerror)\>                                              | Request a graceful stop after the current Pi turn has fully settled.                                                                                                                                                                                                                                                                                  |
+| `onRetry()?`                | (`event`) => `Effect.Effect`\<`void`, [`MuleError`](index.md#muleerror)\>                                                | Effect-native observation sink for Pi's retry policy (`retry`), one call per scheduled or finished retry.                                                                                                                                                                                                                                             |
+
+---
+
+### FinalizedTool
+
+```ts
+type FinalizedTool = object;
+```
+
+One tool call with its result, after the host's redaction.
+
+#### Properties
+
+##### call
+
+```ts
+readonly call: ToolCall;
+```
+
+The call as the model made it.
+
+##### identity
+
+```ts
+readonly identity: MuleIdentity;
+```
+
+The call's identity in its run.
+
+##### result
+
+```ts
+readonly result: MuleToolResult;
+```
+
+What the call returned.
+
+##### withheld?
+
+```ts
+readonly optional withheld?: MuleError;
+```
+
+The host could not redact this result, so its output was withheld.
+
+##### continues?
+
+```ts
+readonly optional continues?: true;
+```
+
+The call goes on in the background; `result` only says so.
+
+---
+
+### MuleBackgroundCalls
+
+```ts
+type MuleBackgroundCalls = BackgroundCalls<FinalizedTool>;
+```
+
+Tool calls that go on while the model reads a message sent now.
 
 ---
 
@@ -1947,6 +2012,20 @@ that wants Pi coding-agent's numbers passes this explicitly.
 
 ---
 
+### makeMuleBackgroundCalls
+
+```ts
+const makeMuleBackgroundCalls: Effect.Effect<
+  MuleBackgroundCalls,
+  never,
+  Scope.Scope
+>;
+```
+
+Background calls that end with the current scope.
+
+---
+
 ### muleEffect
 
 ```ts
@@ -1966,6 +2045,30 @@ const ModelFailureSchema: Schema.Codec<ModelFailure>;
 Storage codec for plain model-failure data; exposed only by Mule's Effect door.
 
 ## Functions
+
+### lateToolResultMessage()
+
+```ts
+function lateToolResultMessage(call, result, timestamp): UserMessage;
+```
+
+The late result as the model reads it. A provider refuses a second result for
+one call, so this is a user message. It repeats what the call was: the call
+itself may have been summarized away by then.
+
+#### Parameters
+
+| Parameter   | Type                                                                              |
+| ----------- | --------------------------------------------------------------------------------- |
+| `call`      | [`ToolCall`](#toolcall)                                                           |
+| `result`    | `Pick`\<[`MuleToolResult`](index.md#muletoolresult), `"content"` \| `"isError"`\> |
+| `timestamp` | `number`                                                                          |
+
+#### Returns
+
+[`UserMessage`](#usermessage)
+
+---
 
 ### answerOutputTokens()
 

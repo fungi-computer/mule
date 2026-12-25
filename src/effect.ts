@@ -49,7 +49,9 @@ import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -69,6 +71,15 @@ import type {
   MuleToolResult,
 } from "./contract.js";
 
+import {
+  goOnMessage,
+  lateToolResultMessage,
+  notStartedResult,
+  stillRunningResult,
+  type BackgroundCall,
+  type BackgroundCalls,
+} from "./background-calls.js";
+export { lateToolResultMessage } from "./background-calls.js";
 import { endCutAnswer } from "./cut-answer.js";
 export { answerOutputTokens } from "./cut-answer.js";
 import {
@@ -208,6 +219,26 @@ export type MuleRunInput = MuleRunSettings & {
   /** Pull messages that should steer the active run at Pi's safe point. */
   readonly getSteeringMessages?:
     (() => Effect.Effect<readonly Message[], MuleError>) | undefined;
+  /**
+   * Complete once a waiting steering message is there to pull: one the person
+   * sent `"now"`, or `"any"`. A message sent now does not wait for the running
+   * step: an answer being written is cut and keeps its text, and a running tool
+   * call goes on in the background with its result to follow. Without this port
+   * every message waits for the step to end.
+   */
+  readonly awaitSteering?:
+    ((which: "now" | "any") => Effect.Effect<void, MuleError>) | undefined;
+  /**
+   * The background calls of a host that may run again. They end with the scope
+   * of `makeMuleBackgroundCalls`, not with one run: a run whose last answer
+   * `runsAgain` accepts returns at once and leaves them to the next run, which
+   * hands their results to the model. By default they end with the run.
+   */
+  readonly background?: MuleBackgroundCalls | undefined;
+  /** Whether the host runs again after this last answer, as after an overflow. */
+  readonly runsAgain?:
+    | ((ended: Pick<MuleRunOutcome, "message" | "messages">) => boolean)
+    | undefined;
   /** Pull messages queued until the run would otherwise finish. */
   readonly getFollowUpMessages?:
     (() => Effect.Effect<readonly Message[], MuleError>) | undefined;
@@ -266,12 +297,18 @@ const errorResult = (message: string, terminate?: boolean): MuleToolResult => ({
   terminate,
 });
 
-type FinalizedTool = {
+/** One tool call with its result, after the host's redaction. */
+export type FinalizedTool = {
+  /** The call as the model made it. */
   readonly call: ToolCall;
+  /** The call's identity in its run. */
   readonly identity: MuleIdentity;
+  /** What the call returned. */
   readonly result: MuleToolResult;
   /** The host could not redact this result, so its output was withheld. */
   readonly withheld?: MuleError | undefined;
+  /** The call goes on in the background; `result` only says so. */
+  readonly continues?: true | undefined;
 };
 
 const withheldOutput = "[output withheld: redaction unavailable]";
@@ -299,6 +336,14 @@ function finalizeTool(
     }),
   });
 }
+
+/** Tool calls that go on while the model reads a message sent now. */
+export type MuleBackgroundCalls = BackgroundCalls<FinalizedTool>;
+
+/** A run's inputs with the calls it left in the background. */
+type LoopInput = MuleRunInput & {
+  readonly background: MuleBackgroundCalls;
+};
 
 type PreparedTool = {
   readonly kind: "prepared";
@@ -330,6 +375,7 @@ function emitToolEnd(
     toolCall: finalized.identity,
     call: finalized.call,
     result: finalized.result,
+    continues: finalized.continues,
   });
 }
 
@@ -384,7 +430,7 @@ function prepareTool(
   });
 }
 
-function executePreparedTool(
+function runPreparedTool(
   prepared: PreparedTool,
   input: MuleRunInput,
   run: MuleIdentity,
@@ -433,16 +479,123 @@ function executePreparedTool(
         ? errorResult(toolFailure.message)
         : (terminal ??
           errorResult(`Tool "${prepared.call.name}" returned no result`));
-    const finalized = yield* finalizeTool(
+    return yield* finalizeTool(
       redact,
       prepared.call,
       prepared.identity,
       result,
     );
-    yield* emitToolEnd(finalized, run, turn, emit);
-    return finalized;
   });
 }
+
+function executePreparedTool(
+  prepared: PreparedTool,
+  input: MuleRunInput,
+  run: MuleIdentity,
+  turn: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<FinalizedTool, MuleError> {
+  return runPreparedTool(prepared, input, run, turn, emit).pipe(
+    Effect.tap((finalized) => emitToolEnd(finalized, run, turn, emit)),
+  );
+}
+
+/**
+ * Run one call until it ends or the person sends a message now. In that case
+ * the call is not touched: it stays with the run, and is answered with the
+ * plain fact that it is still running.
+ */
+function executeOrLeaveRunning(
+  prepared: PreparedTool,
+  input: LoopInput,
+  run: MuleIdentity,
+  turn: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<FinalizedTool, MuleError> {
+  const { awaitSteering, background } = input;
+  if (awaitSteering === undefined)
+    return executePreparedTool(prepared, input, run, turn, emit);
+  return Effect.gen(function* () {
+    const fiber = yield* Effect.forkIn(
+      runPreparedTool(prepared, input, run, turn, emit),
+      background.scope,
+      { startImmediately: true },
+    );
+    yield* Effect.raceFirst(
+      Fiber.await(fiber).pipe(Effect.asVoid),
+      awaitSteering("now"),
+    );
+    // Both may have happened by now; a finished call is an ordinary result.
+    const exit = fiber.pollUnsafe();
+    if (exit !== undefined) {
+      const finalized = yield* exit;
+      yield* emitToolEnd(finalized, run, turn, emit);
+      return finalized;
+    }
+    background.running.add({
+      call: prepared.call,
+      toolCall: prepared.identity,
+      turn,
+      fiber,
+    });
+    const answer: FinalizedTool = {
+      call: prepared.call,
+      identity: prepared.identity,
+      result: stillRunningResult,
+      continues: true,
+    };
+    yield* emitToolEnd(answer, run, turn, emit);
+    return answer;
+  });
+}
+
+/** Record what one background call came to and hand it to the model. */
+function lateResult(
+  background: Pick<BackgroundCall<FinalizedTool>, "call" | "toolCall" | "turn">,
+  result: MuleToolResult,
+  run: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<Message, MuleError> {
+  const { call, toolCall, turn } = background;
+  const timestamp = Date.now();
+  return emit({
+    type: "tool_late_result",
+    run,
+    turn,
+    toolCall,
+    call,
+    result,
+    timestamp,
+  }).pipe(Effect.as(lateToolResultMessage(call, result, timestamp)));
+}
+
+/** Take the results of the background calls that have ended, in call order. */
+function takeLateResults(
+  input: LoopInput,
+  run: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<readonly Message[], MuleError> {
+  const { running } = input.background;
+  return Effect.gen(function* () {
+    const messages: Message[] = [];
+    for (const background of running) {
+      const exit = background.fiber.pollUnsafe();
+      if (exit === undefined) continue;
+      running.delete(background);
+      const finalized = yield* exit;
+      messages.push(yield* lateResult(background, finalized.result, run, emit));
+      if (finalized.withheld !== undefined)
+        return yield* Effect.fail(finalized.withheld);
+    }
+    return messages;
+  });
+}
+
+/** Wait until a background call ends. */
+const awaitBackgroundCall = (input: LoopInput): Effect.Effect<void> =>
+  Effect.raceAllFirst(
+    [...input.background.running].map(({ fiber }) => Fiber.await(fiber)),
+  ).pipe(Effect.asVoid);
 
 function emitToolResult(
   executed: FinalizedTool,
@@ -467,6 +620,7 @@ function emitToolResult(
       message: messageIdentity,
       value: message,
       data: executed.result.data,
+      continues: executed.continues,
     });
     return message;
   });
@@ -474,7 +628,7 @@ function emitToolResult(
 
 function executeToolBatch(
   calls: readonly ToolCall[],
-  input: MuleRunInput,
+  input: LoopInput,
   run: MuleIdentity,
   turn: MuleIdentity,
   emit: MuleListener,
@@ -495,20 +649,26 @@ function executeToolBatch(
     const executeEntry = (entry: PreparedToolEntry) =>
       entry.kind === "finalized"
         ? Effect.succeed(entry.value)
-        : executePreparedTool(entry, input, run, turn, emit);
+        : selectedTool(tools, entry.call)?.executionMode === "sequential"
+          ? executePreparedTool(entry, input, run, turn, emit)
+          : executeOrLeaveRunning(entry, input, run, turn, emit);
+    const alreadyRunning = input.background.running.size;
     const finalized = sequential
       ? yield* Effect.forEach(calls, (call) =>
-          Effect.flatMap(
-            prepareTool(
-              selectedTool(tools, call),
-              call,
-              input,
-              run,
-              turn,
-              emit,
-            ),
-            executeEntry,
-          ),
+          // An ordered batch waits for each call, so it ends at one that goes on.
+          input.background.running.size > alreadyRunning
+            ? failToolCall(call, notStartedResult, run, turn, emit)
+            : Effect.flatMap(
+                prepareTool(
+                  selectedTool(tools, call),
+                  call,
+                  input,
+                  run,
+                  turn,
+                  emit,
+                ),
+                executeEntry,
+              ),
         )
       : yield* Effect.gen(function* () {
           const entries = yield* Effect.forEach(calls, (call) =>
@@ -545,6 +705,29 @@ const truncatedToolResult = (call: ToolCall) =>
     `Tool call "${call.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`,
   );
 
+/** Record one call that never starts, with the reason as its result. */
+function failToolCall(
+  call: ToolCall,
+  result: MuleToolResult,
+  run: MuleIdentity,
+  turn: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<FinalizedTool, MuleError> {
+  const toolCall = identity("tool_call", turn);
+  const value = { call, identity: toolCall, result };
+  return emit({
+    type: "tool_execution_start",
+    replay: "unsafe",
+    run,
+    turn,
+    toolCall,
+    call,
+  }).pipe(
+    Effect.andThen(emitToolEnd(value, run, turn, emit)),
+    Effect.as(value),
+  );
+}
+
 function failTruncatedToolCalls(
   calls: readonly ToolCall[],
   run: MuleIdentity,
@@ -553,21 +736,7 @@ function failTruncatedToolCalls(
 ): Effect.Effect<readonly ToolResultMessage[], MuleError> {
   return Effect.gen(function* () {
     const finalized = yield* Effect.forEach(calls, (call) =>
-      Effect.gen(function* () {
-        const toolCall = identity("tool_call", turn);
-        const result = truncatedToolResult(call);
-        const value = { call, identity: toolCall, result };
-        yield* emit({
-          type: "tool_execution_start",
-          replay: "unsafe",
-          run,
-          turn,
-          toolCall,
-          call,
-        });
-        yield* emitToolEnd(value, run, turn, emit);
-        return value;
-      }),
+      failToolCall(call, truncatedToolResult(call), run, turn, emit),
     );
     return yield* Effect.forEach(finalized, (result) =>
       emitToolResult(result, run, turn, emit),
@@ -579,7 +748,11 @@ type StreamedTurn = {
   readonly message: AssistantMessage;
   readonly limitReached?: boolean;
   readonly attemptTimedOut?: boolean;
+  /** Cut to read a message the person sent now. */
+  readonly cut?: boolean;
 };
+
+type IdentifiedTurn = StreamedTurn & { readonly identity: MuleIdentity };
 
 type StreamState = {
   started: boolean;
@@ -639,6 +812,32 @@ type ProviderStreamCustody = {
   iterator?: AsyncIterator<AssistantMessageEvent>;
 };
 
+/** What a stream that never reached its own terminal had written. */
+function unfinishedMessage(
+  model: MuleRunInput["model"],
+  partial: AssistantMessage | undefined,
+  stopReason: "stop" | "error",
+  keep: (part: AssistantMessage["content"][number]) => boolean = () => true,
+): AssistantMessage {
+  return {
+    role: "assistant",
+    content: (partial?.content ?? []).filter(keep),
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: partial?.usage ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason,
+    timestamp: Date.now(),
+  };
+}
+
 function streamTurn(
   input: MuleRunInput,
   context: Message[],
@@ -646,12 +845,11 @@ function streamTurn(
   turn: MuleIdentity,
   emit: MuleListener,
   attempt: number,
-): Effect.Effect<
-  StreamedTurn & { readonly identity: MuleIdentity },
-  MuleError
-> {
+  notAsked: number,
+): Effect.Effect<IdentifiedTurn, MuleError> {
   const messageIdentity = identity("message", turn);
   let partial: AssistantMessage | undefined;
+  let cut = false;
   const streamState: StreamState = {
     started: false,
     wroteText: false,
@@ -899,7 +1097,27 @@ function streamTurn(
             }))
           );
         }),
-        awaitModelStreamDeadline(remainingDeadline, () => awaitingListener),
+        input.awaitSteering === undefined
+          ? awaitModelStreamDeadline(remainingDeadline, () => awaitingListener)
+          : Effect.raceFirst(
+              awaitModelStreamDeadline(
+                remainingDeadline,
+                () => awaitingListener,
+              ),
+              input.awaitSteering("now").pipe(
+                Effect.map(() => {
+                  cut = true;
+                  return unfinishedMessage(
+                    input.model,
+                    partial,
+                    "stop",
+                    // Only what the person could read stays. A half-written call
+                    // never ran, and unfinished thinking has no valid signature.
+                    (part) => part.type === "text" && part.text !== "",
+                  );
+                }),
+              ),
+            ),
       );
       if (completed.stopReason === "error" && streamState.wroteText)
         markModelText(completed);
@@ -914,7 +1132,7 @@ function streamTurn(
           value: completed,
         });
       }
-      return { message: completed, identity: messageIdentity };
+      return { message: completed, identity: messageIdentity, cut };
     }).pipe(
       Effect.catch((error) => {
         if (
@@ -923,30 +1141,12 @@ function streamTurn(
         )
           return Effect.fail(error);
         const value: AssistantMessage = {
-          role: "assistant",
-          content: partial?.content ?? [],
-          api: input.model.api,
-          provider: input.model.provider,
-          model: input.model.id,
-          usage: partial?.usage ?? {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 0,
-            },
-          },
-          stopReason: "error",
-          timestamp: Date.now(),
+          ...unfinishedMessage(input.model, partial, "error"),
           errorMessage:
-            input.retry?.enabled && attempt > input.retry.maxRetries
-              ? `The model failed ${String(attempt)} times on this conversation: ${error.message}`
+            input.retry?.enabled &&
+            attempt > input.retry.maxRetries &&
+            attempt - notAsked > 1
+              ? `The model failed ${String(attempt - notAsked)} times on this conversation: ${error.message}`
               : error.message,
         };
         markModelText(value);
@@ -971,6 +1171,37 @@ function streamTurn(
       }),
     ),
   );
+}
+
+/** Whether a message to read at once is there already; it never waits. */
+const sentNowWaits = (
+  input: MuleRunInput,
+): Effect.Effect<boolean, MuleError> =>
+  input.awaitSteering === undefined
+    ? Effect.succeed(false)
+    : Effect.raceFirst(
+        input.awaitSteering("now").pipe(Effect.as(true)),
+        Effect.yieldNow.pipe(Effect.as(false)),
+      );
+
+/** End a retried turn that a message would cut anyway: nothing is sent or paid. */
+function cutBeforeSending(
+  input: MuleRunInput,
+  context: Message[],
+  run: MuleIdentity,
+  turn: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<IdentifiedTurn, MuleError> {
+  const message = unfinishedMessage(input.model, undefined, "stop");
+  const messageIdentity = identity("message", turn);
+  context.push(message);
+  return emit({
+    type: "message_start",
+    run,
+    turn,
+    message: messageIdentity,
+    value: message,
+  }).pipe(Effect.as({ message, identity: messageIdentity, cut: true }));
 }
 
 /**
@@ -1017,6 +1248,7 @@ function streamTurnWithRetry(
         ? 0
         : resume.attempt + (resume.phase === "dispatched" ? 1 : 0);
     let retries = resume?.attempt ?? 0;
+    let notAsked = 0;
     let wholeAttemptTimeouts = 0;
     let finished = false;
     let lastError = resume?.message?.errorMessage;
@@ -1138,14 +1370,18 @@ function streamTurnWithRetry(
           const index = context.indexOf(latest.message);
           if (index !== -1) context.splice(index, 1);
         }
-        const streamed = yield* streamTurn(
-          input,
-          context,
-          run,
-          turn,
-          emit,
-          ++calls,
-        );
+        const streamed: IdentifiedTurn =
+          retries > 0 && (yield* sentNowWaits(input))
+            ? yield* cutBeforeSending(input, context, run, turn, emit)
+            : yield* streamTurn(
+                input,
+                context,
+                run,
+                turn,
+                emit,
+                ++calls,
+                notAsked,
+              );
         latest = streamed;
         const message = streamed.message;
         const repeatedAttemptTimeout =
@@ -1170,6 +1406,7 @@ function streamTurnWithRetry(
               failure("model", "Typed model retry decision failed", cause),
           });
           if (retryable) {
+            if (input.notAsked?.(message) === true) notAsked++;
             const after = yield* Effect.try({
               try: () => input.retryAfterMs?.(message),
               catch: (cause) =>
@@ -1282,10 +1519,11 @@ type CompletedLoopTurn = {
   readonly toolResults: readonly ToolResultMessage[];
   readonly terminate: boolean;
   readonly modelLimitReason?: string;
+  readonly cut?: boolean;
 };
 
 function completeLoopTurn(
-  input: MuleRunInput,
+  input: LoopInput,
   context: Message[],
   newMessages: Message[],
   run: MuleIdentity,
@@ -1335,15 +1573,31 @@ function completeLoopTurn(
       toolResults: batch.messages,
       terminate: batch.terminate,
     };
+    if (streamed.cut) return { ...completed, cut: true };
     if (streamed.limitReached && streamed.message.errorMessage !== undefined)
       return { ...completed, modelLimitReason: streamed.message.errorMessage };
     return completed;
   });
 }
 
+const interruptedText =
+  "Interrupted by a restart; it may or may not have completed; check before retrying.";
+
+/** What a restart says of a call that had started, in the host's words if it knows. */
+const interruptedCallText = (
+  input: MuleRunInput,
+  call: ToolCall,
+): Effect.Effect<string> =>
+  input.recoverInterruptedTool === undefined
+    ? Effect.succeed(interruptedText)
+    : input.recoverInterruptedTool(call).pipe(
+        Effect.orElseSucceed((): string | undefined => undefined),
+        Effect.map((text) => text ?? interruptedText),
+      );
+
 /** Resolve only missing results. A stored and current safe policy are both required. */
 function resumeTurn(
-  input: MuleRunInput,
+  input: LoopInput,
   resume: Extract<MuleResume, { kind: "assistant" }>,
   context: Message[],
   newMessages: Message[],
@@ -1391,17 +1645,12 @@ function resumeTurn(
           finalized =
             prepared.kind === "finalized"
               ? prepared.value
-              : yield* executePreparedTool(prepared, input, run, turn, emit);
+              : yield* (
+                  tool?.executionMode === "sequential"
+                    ? executePreparedTool
+                    : executeOrLeaveRunning
+                )(prepared, input, run, turn, emit);
         } else {
-          const interrupted =
-            checkpoint.state === "started" &&
-            input.recoverInterruptedTool !== undefined
-              ? yield* input
-                  .recoverInterruptedTool(checkpoint.call)
-                  .pipe(
-                    Effect.orElseSucceed((): string | undefined => undefined),
-                  )
-              : undefined;
           finalized = {
             call: checkpoint.call,
             identity: identity("tool_call", turn),
@@ -1412,9 +1661,14 @@ function resumeTurn(
                     resume.message.stopReason === "length"
                   ? truncatedToolResult(checkpoint.call)
                   : errorResult(
-                      interrupted ??
-                        "Interrupted by a restart; it may or may not have completed; check before retrying.",
+                      checkpoint.state === "started"
+                        ? yield* interruptedCallText(input, checkpoint.call)
+                        : interruptedText,
                     ),
+            continues:
+              checkpoint.state === "completed"
+                ? checkpoint.continues
+                : undefined,
           };
           yield* emit({
             type: "tool_execution_start",
@@ -1451,11 +1705,86 @@ function resumeTurn(
   });
 }
 
+/** What the model has not read yet: ended background calls, then messages. */
+function takeArrivals(
+  input: LoopInput,
+  run: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<readonly Message[], MuleError> {
+  return Effect.gen(function* () {
+    const late = yield* takeLateResults(input, run, emit);
+    const steering =
+      input.getSteeringMessages === undefined
+        ? []
+        : yield* input.getSteeringMessages();
+    return [...late, ...steering];
+  });
+}
+
+/**
+ * Stay open while calls go on in the background, until one ends or a message
+ * comes. Empty once no call goes on.
+ */
+function awaitArrivals(
+  input: LoopInput,
+  run: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<readonly Message[], MuleError> {
+  return Effect.gen(function* () {
+    while (input.background.running.size > 0) {
+      yield* input.awaitSteering === undefined
+        ? awaitBackgroundCall(input)
+        : Effect.raceFirst(
+            awaitBackgroundCall(input),
+            input.awaitSteering("any"),
+          );
+      const arrived = yield* takeArrivals(input, run, emit);
+      if (arrived.length > 0) return arrived;
+    }
+    return [];
+  });
+}
+
+/**
+ * The model failed while calls go on. Record what they come to, and give the
+ * model another turn as soon as a person's message is there to answer.
+ */
+function awaitMessageAfterFailure(
+  input: LoopInput,
+  ended: Pick<MuleRunOutcome, "message" | "messages">,
+  run: MuleIdentity,
+  emit: MuleListener,
+): Effect.Effect<readonly Message[], MuleError> {
+  return Effect.gen(function* () {
+    if (input.runsAgain?.(ended)) return [];
+    const late: Message[] = [];
+    while (input.background.running.size > 0) {
+      yield* input.awaitSteering === undefined
+        ? awaitBackgroundCall(input)
+        : Effect.raceFirst(
+            awaitBackgroundCall(input),
+            input.awaitSteering("any"),
+          );
+      late.push(...(yield* takeLateResults(input, run, emit)));
+      const messages =
+        input.getSteeringMessages === undefined
+          ? []
+          : yield* input.getSteeringMessages();
+      if (messages.length > 0) return [...late, ...messages];
+    }
+    return [];
+  });
+}
+
 function selectNextTurn(
-  input: MuleRunInput,
+  input: LoopInput,
   turn: CompletedLoopTurn,
   context: readonly Message[],
   newMessages: readonly Message[],
+  run: MuleIdentity,
+  emit: MuleListener,
+  /** The next turn has something to read already, so nothing is waited for. */
+  unread = false,
 ): Effect.Effect<
   { readonly continue: boolean; readonly pending: readonly Message[] },
   MuleError
@@ -1472,19 +1801,22 @@ function selectNextTurn(
     )
       return { continue: false, pending: [] };
 
-    const steering =
-      input.getSteeringMessages === undefined
-        ? []
-        : [...(yield* input.getSteeringMessages())];
+    let pending = yield* takeArrivals(input, run, emit);
     const hasToolCalls = turn.message.content.some(
       (content) => content.type === "toolCall",
     );
     if (
       (hasToolCalls && !turn.terminate) ||
       shortenedByCredit(turn.message) ||
-      steering.length > 0
+      pending.length > 0 ||
+      unread
     )
-      return { continue: true, pending: steering };
+      return { continue: true, pending };
+    if (turn.cut) return { continue: true, pending: [goOnMessage(Date.now())] };
+    if (input.runsAgain?.({ message: turn.message, messages: newMessages }))
+      return { continue: false, pending: [] };
+    pending = yield* awaitArrivals(input, run, emit);
+    if (pending.length > 0) return { continue: true, pending };
 
     const followUps =
       input.getFollowUpMessages === undefined
@@ -1501,10 +1833,17 @@ function finishRun(
   messages: readonly Message[],
   status: MuleRunOutcome["status"],
   emit: MuleListener,
+  callsGoOn: boolean,
   modelLimitReason?: string,
 ): Effect.Effect<MuleRunOutcome, MuleError> {
   return Effect.gen(function* () {
-    yield* emit({ type: "run_end", run, terminal, outcome: status });
+    yield* emit({
+      type: "run_end",
+      run,
+      terminal,
+      outcome: status,
+      ...(callsGoOn && { continues: true }),
+    });
     const outcome: MuleRunOutcome = {
       status,
       run,
@@ -1516,6 +1855,13 @@ function finishRun(
     return outcome;
   });
 }
+
+/** Background calls that end with the current scope. */
+export const makeMuleBackgroundCalls: Effect.Effect<
+  MuleBackgroundCalls,
+  never,
+  Scope.Scope
+> = Effect.map(Effect.scope, (scope) => ({ scope, running: new Set() }));
 
 /** Run Pi's model/tool loop inside Effect without changing Pi's values. */
 export function run(
@@ -1538,7 +1884,17 @@ export function run(
       );
     const runIdentity = identity("run");
     const terminalIdentity = identity("terminal", runIdentity);
-    return yield* runLoop(input, emit, runIdentity, terminalIdentity).pipe(
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const background = input.background ?? (yield* makeMuleBackgroundCalls);
+        return yield* runLoop(
+          { ...input, background },
+          emit,
+          runIdentity,
+          terminalIdentity,
+        );
+      }),
+    ).pipe(
       Effect.onExit((exit) => {
         const outcome = abnormalOutcome(exit);
         if (!lifecycle.started || lifecycle.ended || outcome === undefined)
@@ -1569,7 +1925,7 @@ function abnormalOutcome(
 }
 
 function runLoop(
-  input: MuleRunInput,
+  input: LoopInput,
   emit: MuleListener,
   runIdentity: MuleIdentity,
   terminalIdentity: MuleIdentity,
@@ -1585,31 +1941,91 @@ function runLoop(
     let continueLoop: boolean;
 
     yield* emit({ type: "run_start", run: runIdentity });
-    let retryResume = input.resume?.kind === "retry" ? input.resume : undefined;
-    if (input.resume?.kind === "assistant") {
-      const resumed = yield* resumeTurn(
-        input,
-        input.resume,
-        context,
-        newMessages,
+    const finish = (
+      message: AssistantMessage,
+      status: MuleRunOutcome["status"],
+      modelLimitReason?: string,
+    ) =>
+      finishRun(
         runIdentity,
+        terminalIdentity,
+        message,
+        newMessages,
+        status,
         emit,
+        input.background.running.size > 0 && status !== "cancelled",
+        modelLimitReason,
       );
+    const afterFailure = (message: AssistantMessage, unread = false) => {
+      if (statusFor(message) !== "failed") return Effect.succeed([]);
+      return unread
+        ? takeArrivals(input, runIdentity, emit)
+        : awaitMessageAfterFailure(
+            input,
+            { message, messages: newMessages },
+            runIdentity,
+            emit,
+          );
+    };
+    let retryResume = input.resume?.kind === "retry" ? input.resume : undefined;
+    const resumed =
+      input.resume?.kind === "assistant"
+        ? yield* resumeTurn(
+            input,
+            input.resume,
+            context,
+            newMessages,
+            runIdentity,
+            emit,
+          )
+        : undefined;
+    // Asking what became of a call can take as long as the call itself, so it
+    // is background work again: waiting messages are read first.
+    for (const { call, toolCall, turn } of input.interruptedCalls ?? [])
+      input.background.running.add({
+        call,
+        toolCall,
+        turn,
+        fiber: yield* Effect.forkIn(
+          Effect.map(interruptedCallText(input, call), (text) => ({
+            call,
+            identity: toolCall,
+            result: errorResult(text),
+          })),
+          input.background.scope,
+          { startImmediately: true },
+        ),
+      });
+    // After the resumed step: nothing may come between its calls and answers.
+    pending.push(...(yield* takeLateResults(input, runIdentity, emit)));
+    // A conversation that ends with an answer has nothing to ask the model yet.
+    if (
+      resumed === undefined &&
+      pending.length === 0 &&
+      context.at(-1)?.role === "assistant"
+    )
+      pending.push(...(yield* awaitArrivals(input, runIdentity, emit)));
+    if (resumed !== undefined) {
       const status = statusFor(resumed.message);
+      const unread = pending.length > 0;
       const next =
         status === "completed"
-          ? yield* selectNextTurn(input, resumed, context, newMessages)
-          : { continue: false, pending: [] };
-      if (!next.continue && pending.length === 0)
-        return yield* finishRun(
-          runIdentity,
-          terminalIdentity,
-          resumed.message,
-          newMessages,
-          status,
-          emit,
-        );
+          ? yield* selectNextTurn(
+              input,
+              resumed,
+              context,
+              newMessages,
+              runIdentity,
+              emit,
+              unread,
+            )
+          : {
+              continue: false,
+              pending: yield* afterFailure(resumed.message, unread),
+            };
       pending.push(...next.pending);
+      if (!next.continue && pending.length === 0)
+        return yield* finish(resumed.message, status);
     }
 
     do {
@@ -1627,13 +2043,12 @@ function runLoop(
       finalMessage = completed.message;
       const status = statusFor(completed.message);
       if (status !== "completed") {
-        return yield* finishRun(
-          runIdentity,
-          terminalIdentity,
+        pending = [...(yield* afterFailure(completed.message))];
+        continueLoop = pending.length > 0;
+        if (continueLoop) continue;
+        return yield* finish(
           completed.message,
-          newMessages,
           status,
-          emit,
           completed.modelLimitReason,
         );
       }
@@ -1659,18 +2074,13 @@ function runLoop(
         completed,
         context,
         newMessages,
+        runIdentity,
+        emit,
       );
       pending = [...next.pending];
       continueLoop = next.continue;
     } while (continueLoop);
-    return yield* finishRun(
-      runIdentity,
-      terminalIdentity,
-      finalMessage,
-      newMessages,
-      "completed",
-      emit,
-    );
+    return yield* finish(finalMessage, "completed");
   });
 }
 
