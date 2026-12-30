@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.7.2
+
+### Patch Changes
+
+- Changes since 0.7.1:
+
+  - fix(hub): keep paid supplier error text inside Fungi
+
 ## 0.7.1
 
 ### Patch Changes

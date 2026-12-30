@@ -61,6 +61,10 @@ export type ModelFailure = Readonly<{
 export const cutTwiceSentence =
   "The answer was cut off twice before it could finish a step. Add credit for a longer answer, or use a smaller model.";
 
+/** Hub-authored presentation only; never a stored cause or a retry decision. */
+export const fungiConnectionSentence =
+  "Fungi's connection to this model is down for a moment. We are on it; another model may work now.";
+
 /**
  * Whether an answer stopped at a limit its host set to fit the Team's credit.
  * The run goes on with another call. That call's own hold decides whether

@@ -2,6 +2,7 @@
 export {
   modelCallTimeLimits,
   cutTwiceSentence,
+  fungiConnectionSentence,
   shortenedByCredit,
   supplierCause,
   supplierCauseSentence,
