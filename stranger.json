@@ -33,6 +33,8 @@
     "package/dist/provider-status.js",
     "package/dist/provider.d.ts",
     "package/dist/provider.js",
+    "package/dist/refused-picture.d.ts",
+    "package/dist/refused-picture.js",
     "package/dist/request-images.d.ts",
     "package/dist/request-images.js",
     "package/dist/testing.d.ts",

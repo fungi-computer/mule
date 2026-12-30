@@ -1,5 +1,15 @@
 # @fungi.computer/mule
 
+## 0.7.1
+
+### Patch Changes
+
+- Changes since 0.7.0:
+
+  - fix(agents): retain refused-picture recovery across runtime and chat
+    boundaries
+  - fix(agents): let a chat go on after a provider refuses a picture
+
 ## 0.7.0
 
 ### Minor Changes

@@ -51,6 +51,54 @@ const decodeWorkersErrorReply = Schema.decodeUnknownOption(
 );
 const decodeBodyChunk = Schema.decodeUnknownSync(Schema.instanceOf(Uint8Array));
 const errorBodyBytes = 16 * 1024;
+
+const refusedPicture = "refused_picture";
+/**
+ * OpenAI's own codes for a picture in the request, from `ResponseErrorCode` in
+ * its published schema (github.com/openai/openai-openapi). Its codes for a
+ * picture it had to fetch are left out: Fungi sends the data itself.
+ */
+const pictureCodes: ReadonlySet<string> = new Set([
+  "invalid_image",
+  "invalid_image_format",
+  "invalid_base64_image",
+  "invalid_image_url",
+  "invalid_image_mode",
+  "image_too_large",
+  "image_too_small",
+  "image_file_too_large",
+  "image_parse_error",
+  "image_content_policy_violation",
+  "unsupported_image_media_type",
+  "empty_image_file",
+]);
+/**
+ * Anthropic and Google send no code for it, so the exact sentence each was
+ * recorded with is the evidence, and nothing like it:
+ * github.com/anthropics/claude-code/issues/56511 and
+ * github.com/google-gemini/gemini-cli/issues/5064.
+ */
+const decodeRefusedPicture = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({
+        type: Schema.Literal("error"),
+        error: Schema.Struct({
+          type: Schema.Literal("invalid_request_error"),
+          message: Schema.Literal("Could not process image"),
+        }),
+      }),
+      Schema.Struct({
+        error: Schema.Struct({
+          status: Schema.Literal("INVALID_ARGUMENT"),
+          message: Schema.String.check(
+            Schema.isStartingWith("Unable to process input image."),
+          ),
+        }),
+      }),
+    ]),
+  ),
+);
 const decodeSeconds = Schema.decodeUnknownOption(
   Schema.NumberFromString.check(Schema.isBetween({ minimum: 0, maximum: 60 })),
 );
@@ -195,10 +243,13 @@ async function providerErrorKind(
       workers.value.errors.some((error) => error.code === 5028)
     )
       return "model_retired";
+    if (Option.isSome(decodeRefusedPicture(text))) return refusedPicture;
     const decoded = decodeErrorReply(text);
-    return Option.isSome(decoded)
-      ? (decoded.value.error.code ?? decoded.value.error.type ?? undefined)
-      : undefined;
+    if (Option.isNone(decoded)) return undefined;
+    const { code, type } = decoded.value.error;
+    return code != null && pictureCodes.has(code)
+      ? refusedPicture
+      : (code ?? type ?? undefined);
   } finally {
     if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
     // A tee's cancellation may await the original consumer. Do not hold Pi's
@@ -290,6 +341,8 @@ export function observeProviderStatus(
     else if (status === 429) rejection = rateLimit(response.headers);
     else if (transientStatus(status))
       rejection = { code: "provider_unavailable", status };
+    else if (status === 400 && errorKind === refusedPicture)
+      rejection = { code: "provider_rejected", status, picture: true };
     else rejection = { code: "provider_rejected", status };
     return response;
   };

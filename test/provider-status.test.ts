@@ -1101,6 +1101,79 @@ it("keeps non-retirement HTTP 400 bodies terminal even when their error type say
   expect(isRetryableProviderRejection(provider.rejection(message))).toBe(false);
 });
 
+const pictureRefusals = [
+  {
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "Could not process image",
+    },
+    request_id: "req_test",
+  },
+  { error: { type: "invalid_request_error", code: "image_parse_error" } },
+  { error: { type: "invalid_request_error", code: "invalid_image" } },
+  {
+    error: {
+      code: 400,
+      message:
+        "Unable to process input image. Please retry or report in https://developers.generativeai.google/guide/troubleshooting",
+      status: "INVALID_ARGUMENT",
+    },
+  },
+];
+
+it.each(pictureRefusals)(
+  "names a refused picture only for a provider's own known answer: %j",
+  async (body) => {
+    const answered = async (status: number) => {
+      const { provider, message } = await openAIRequest(() =>
+        Promise.resolve(Response.json(body, { status })),
+      );
+      return provider.rejection(message);
+    };
+    expect(await answered(400)).toEqual({
+      code: "provider_rejected",
+      status: 400,
+      picture: true,
+    });
+    expect(await answered(422)).toEqual({
+      code: "provider_rejected",
+      status: 422,
+    });
+    expect(await answered(503)).toEqual({
+      code: "provider_unavailable",
+      status: 503,
+    });
+  },
+);
+
+it.each([
+  {
+    error: {
+      type: "invalid_request_error",
+      message: "Could not process image",
+    },
+  },
+  {
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "messages.1.content.0.image: Could not process image",
+    },
+  },
+  { error: { type: "invalid_request_error", code: "image_generation_failed" } },
+  { error: { message: "The image could not be parsed", code: null } },
+  { error: { status: "INVALID_ARGUMENT", message: "Invalid image size" } },
+])("does not guess at other words about an image: %j", async (body) => {
+  const { provider, message } = await openAIRequest(() =>
+    Promise.resolve(Response.json(body, { status: 400 })),
+  );
+  expect(provider.rejection(message)).toEqual({
+    code: "provider_rejected",
+    status: 400,
+  });
+});
+
 it("stops a stalled error-copy read at the existing request deadline", async () => {
   const controller = new AbortController();
   const cause = new DOMException("Request deadline exceeded", "TimeoutError");

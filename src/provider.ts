@@ -2,6 +2,11 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { MuleStreamFunction } from "./contract.js";
 import { cutWhileThinking } from "./cut-answer.js";
 import { shortenedByCredit } from "./model-failure.js";
+import {
+  acceptedPictures,
+  leftPicturesOut,
+  withoutRefusedPictures,
+} from "./refused-picture.js";
 import { fitRequestImages } from "./request-images.js";
 import type {
   Api,
@@ -22,6 +27,9 @@ const continueAnswer =
  * Session store's to record; this never invents a result, rewrites the stored
  * transcript or reruns a tool.
  *
+ * Pictures a provider refused stay out of every later request: the failed
+ * answer that says so stands in the transcript right after them.
+ *
  * An answer shortened to fit the credit is asked to go on. No provider here
  * continues a trailing assistant message by itself, so a user message asks for
  * it. It is derived from the transcript, the same way for every request, and
@@ -35,6 +43,8 @@ export function prepareProviderContext(
   const pending = new Set<string>();
   const messages: Message[] = [];
   let unfinished: AssistantMessage | undefined;
+  /** Where the messages no answer has accepted begin. */
+  let unaccepted = 0;
   const goOn = () => {
     if (unfinished === undefined) return;
     messages.push({
@@ -53,16 +63,25 @@ export function prepareProviderContext(
     if (message.role !== "system") pending.clear();
     if (message.role === "assistant") {
       // Pi omits incomplete assistant turns, including their tool calls.
-      if (message.stopReason === "error" || message.stopReason === "aborted")
+      if (!acceptedPictures(message)) {
+        if (leftPicturesOut(message))
+          for (const [index, sent] of messages.entries())
+            if (index >= unaccepted)
+              messages[index] = withoutRefusedPictures(sent);
         continue;
+      }
       goOn();
       for (const block of message.content)
         if (block.type === "toolCall") pending.add(block.id);
-      if (cutWhileThinking(message)) continue;
+      if (cutWhileThinking(message)) {
+        unaccepted = messages.length;
+        continue;
+      }
       if (shortenedByCredit(message) && pending.size === 0)
         unfinished = message;
     } else if (message.role === "user") unfinished = undefined;
     messages.push(message);
+    if (message.role === "assistant") unaccepted = messages.length;
   }
   goOn();
   return normalizeContext({

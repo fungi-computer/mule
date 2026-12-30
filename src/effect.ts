@@ -84,6 +84,8 @@ import {
   type BackgroundCalls,
 } from "./background-calls.js";
 import { leaveHeldPictures } from "./request-images.js";
+import { leaveRefusedPictures, leftPicturesOut } from "./refused-picture.js";
+export { leftPicturesOut } from "./refused-picture.js";
 export { lateToolResultMessage } from "./background-calls.js";
 export { leaveImages } from "./request-images.js";
 import { endCutAnswer } from "./cut-answer.js";
@@ -1217,7 +1219,9 @@ function cutBeforeSending(
  * Each attempt streams and is recorded exactly like any other turn (so a
  * failed attempt stays in the retained event log for inspection), but a
  * failed attempt's message is removed from `context` before the next
- * attempt runs, so it is never replayed into the model's next call.
+ * attempt runs, so it is never replayed into the model's next call. Only one
+ * that left refused pictures out stays, to keep them out of later requests;
+ * the turn then goes on at once, which can happen once per turn.
  */
 function streamTurnWithRetry(
   input: MuleRunInput,
@@ -1370,7 +1374,7 @@ function streamTurnWithRetry(
         }
       }
       for (;;) {
-        if (latest !== undefined) {
+        if (latest !== undefined && !leftPicturesOut(latest.message)) {
           const index = context.indexOf(latest.message);
           if (index !== -1) context.splice(index, 1);
         }
@@ -1391,6 +1395,13 @@ function streamTurnWithRetry(
         const repeatedAttemptTimeout =
           streamed.attemptTimedOut === true && wholeAttemptTimeouts > 0;
         if (streamed.attemptTimedOut) wholeAttemptTimeouts++;
+        const known = retryCause(message);
+        const leftOut =
+          streamed.limitReached !== true &&
+          leaveRefusedPictures(
+            message,
+            context.filter((sent) => sent !== message),
+          );
         let retry:
           | Exclude<MuleRetryObservation, { type: "retry_attempt_started" }>
           | undefined;
@@ -1403,9 +1414,10 @@ function streamTurnWithRetry(
         ) {
           const retryable = yield* Effect.try({
             try: () =>
-              streamed.limitReached === true
+              leftOut ||
+              (streamed.limitReached === true
                 ? input.retryAfterLimit === true
-                : input.retryable(message),
+                : input.retryable(message)),
             catch: (cause) =>
               failure("model", "Typed model retry decision failed", cause),
           });
@@ -1419,8 +1431,10 @@ function streamTurnWithRetry(
             retry = yield* prepareRetry(
               message.errorMessage ?? "Unknown error",
               after,
-              retryCause(message),
+              known,
             );
+            // The next request is another one: nothing has to be waited for.
+            if (leftOut) retry = { ...retry, delayMs: 0, dueAt: Date.now() };
           }
         }
         if (
@@ -1444,7 +1458,7 @@ function streamTurnWithRetry(
               ? {
                   ...terminal,
                   finalError: message.errorMessage,
-                  ...retryCause(message),
+                  ...known,
                 }
               : terminal;
         }
@@ -2002,11 +2016,15 @@ function runLoop(
       });
     // After the resumed step: nothing may come between its calls and answers.
     pending.push(...(yield* takeLateResults(input, runIdentity, emit)));
+    // An omission mark is not an answer: shortening can leave it last while
+    // the person's pending request still needs a turn.
+    const last = context.at(-1);
     // A conversation that ends with an answer has nothing to ask the model yet.
     if (
       resumed === undefined &&
       pending.length === 0 &&
-      context.at(-1)?.role === "assistant"
+      last?.role === "assistant" &&
+      !leftPicturesOut(last)
     )
       pending.push(...(yield* awaitArrivals(input, runIdentity, emit)));
     if (resumed !== undefined) {

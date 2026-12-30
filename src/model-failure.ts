@@ -18,7 +18,15 @@ export type ProviderRejection =
   | Readonly<{ code: "model_retired"; status?: number }>
   | Readonly<{ code: "overloaded" }>
   | Readonly<{ code: "provider_unavailable"; status?: number }>
-  | Readonly<{ code: "provider_rejected"; status: number }>;
+  | Readonly<{
+      code: "provider_rejected";
+      status: number;
+      /**
+       * The provider's own words name a picture it cannot use. Only while the
+       * request is in flight: Mule takes it out before anything is stored.
+       */
+      picture?: true;
+    }>;
 
 /** A model adapter identity and typed cause, independent of diagnostic/provider prose. */
 export type ModelFailure = Readonly<{

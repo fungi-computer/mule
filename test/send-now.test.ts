@@ -460,4 +460,70 @@ describe("a message the person sends now", () => {
     expect(requests).toHaveLength(2);
     expect(texts(requests[1]).at(-1)).toEqual(["user", "Read this"]);
   });
+
+  it("does not accept pictures when send now cuts a retry before dispatch", async () => {
+    const requests: Context[] = [];
+    const mail = inbox();
+    const refused = Object.assign(
+      fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "picture",
+      }),
+      {
+        modelFailure: {
+          provider: "faux",
+          cause: {
+            code: "provider_rejected" as const,
+            status: 400,
+            picture: true as const,
+          },
+        },
+      },
+    );
+    const { settings } = fauxRun([
+      (context) => {
+        requests.push(structuredClone(context));
+        return fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "busy",
+        });
+      },
+      (context) => {
+        requests.push(structuredClone(context));
+        return refused;
+      },
+      (context) => {
+        requests.push(structuredClone(context));
+        return fauxAssistantMessage("Read");
+      },
+    ]);
+    const outcome = await Effect.runPromise(
+      run({
+        ...settings,
+        ...mail.ports,
+        model: { ...settings.model, input: ["text", "image"] },
+        messages: [
+          {
+            role: "user",
+            timestamp: 1,
+            content: [
+              { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+            ],
+          },
+        ],
+        retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 },
+        retryable: ({ errorMessage }) => errorMessage === "busy",
+        onRetry: (event) =>
+          Effect.sync(() => {
+            if (event.type === "retry_scheduled" && requests.length === 1)
+              mail.post("Read this", true);
+          }),
+      }),
+    );
+    expect(outcome.status).toBe("completed");
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[1])).toContain("aGVsbG8=");
+    expect(JSON.stringify(requests[2])).not.toContain("aGVsbG8=");
+    expect(JSON.stringify(requests[2])).toContain("no longer sent");
+  });
 });

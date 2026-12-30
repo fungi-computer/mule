@@ -2144,6 +2144,26 @@ Run Pi's model/tool loop inside Effect without changing Pi's values.
 
 ---
 
+### leftPicturesOut()
+
+```ts
+function leftPicturesOut(message): boolean;
+```
+
+Whether this failed answer left out the pictures no answer had accepted.
+
+#### Parameters
+
+| Parameter | Type                                    |
+| --------- | --------------------------------------- |
+| `message` | [`AssistantMessage`](#assistantmessage) |
+
+#### Returns
+
+`boolean`
+
+---
+
 ### leaveImages()
 
 ```ts

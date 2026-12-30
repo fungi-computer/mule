@@ -1138,6 +1138,7 @@ type ProviderRejection =
   | Readonly<{
       code: "provider_rejected";
       status: number;
+      picture?: true;
     }>;
 ```
 

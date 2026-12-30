@@ -7,6 +7,64 @@ import { fauxModel, type FauxResponseFactory } from "../src/testing.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { Api, Message, Model, ProviderData } from "../src/types.js";
 import { fauxRun, userMessage } from "./support.js";
+import { lateToolResultMessage } from "../src/background-calls.js";
+
+it("does not attribute a late tool picture to the person", async () => {
+  const picture = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "aGVsbG8=",
+  };
+  const late = lateToolResultMessage(
+    {
+      type: "toolCall",
+      id: "late",
+      name: "read",
+      arguments: { path: "photo.png" },
+    },
+    { content: [picture], isError: false },
+    1,
+  );
+  const refused = Object.assign(
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "refused" }),
+    {
+      modelFailure: {
+        provider: "faux",
+        cause: {
+          code: "provider_rejected" as const,
+          status: 400,
+          picture: true as const,
+        },
+      },
+    },
+  );
+  const { settings } = fauxRun([refused, fauxAssistantMessage("Going on")]);
+  const failures: (string | undefined)[] = [];
+  const outcome = await Effect.runPromise(
+    run(
+      {
+        ...settings,
+        model: { ...settings.model, input: ["text", "image"] },
+        messages: [late],
+        retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+      },
+      (event) =>
+        Effect.sync(() => {
+          if (
+            event.type === "message_end" &&
+            event.value.role === "assistant" &&
+            event.value.stopReason === "error"
+          )
+            failures.push(event.value.errorMessage);
+        }),
+    ),
+  );
+  expect(outcome.status).toBe("completed");
+  expect(failures).toEqual([
+    "The model provider could not use a picture in this chat, so it was left out. To show it, send it again as another file.",
+  ]);
+  expect(late.content).toContainEqual(picture);
+});
 
 it("drops orphan results before a host-supplied adapter and invents none", async () => {
   const { settings } = fauxRun([fauxAssistantMessage("resumed")]);
