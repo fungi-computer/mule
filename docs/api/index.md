@@ -708,6 +708,9 @@ type MuleResume =
 }>
   | Readonly<{
   phase: "dispatched";
+}>
+  | Readonly<{
+  phase: "ready";
 }>;
 ```
 

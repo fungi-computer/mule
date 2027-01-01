@@ -1352,7 +1352,7 @@ function streamTurnWithRetry(
             failure("model", "Invalid model retry continuation"),
           );
         if (
-          !policy?.enabled ||
+          (resume.phase !== "ready" && !policy?.enabled) ||
           retries > maxRetries ||
           (resume.phase === "dispatched" && retries >= maxRetries)
         ) {
@@ -1362,7 +1362,7 @@ function streamTurnWithRetry(
             : { message: resume.message };
         }
         if (resume.phase === "waiting") yield* waitForRetry(resume.dueAt);
-        else {
+        else if (resume.phase === "dispatched") {
           // A restart is not provider backpressure: charge the attempt, resend now.
           const retry = {
             ...(yield* prepareRetry("Model request interrupted by a restart")),

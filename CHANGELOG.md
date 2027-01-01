@@ -1,5 +1,13 @@
 # @fungi.computer/mule
 
+## 0.7.3
+
+### Patch Changes
+
+- Changes since 0.7.2:
+
+  - fix(shiitake): read capacity waits before writer rollout
+
 ## 0.7.2
 
 ### Patch Changes

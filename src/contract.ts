@@ -230,6 +230,8 @@ export type MuleResume =
       (
         | Readonly<{ phase: "waiting"; dueAt: number }>
         | Readonly<{ phase: "dispatched" }>
+        /** A persisted, positively unsent attempt: read it without a crash retry. */
+        | Readonly<{ phase: "ready" }>
       ));
 
 /** Run inputs that are identical on the Promise and Effect roots. */
