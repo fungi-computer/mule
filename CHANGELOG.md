@@ -1,5 +1,12 @@
 # @fungi.computer/mule
 
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/cairn@0.1.4
+
 ## 0.7.3
 
 ### Patch Changes
